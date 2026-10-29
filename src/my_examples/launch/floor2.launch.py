@@ -33,7 +33,8 @@ def main(
                     name="static_path_follower",
                     params={'points': POINTS, 
                             'is_sim': is_sim,
-                            'target_velocity': target_velocity})
+                            'target_velocity': target_velocity,
+                            'improved': True})
 
     if is_sim:
         # Start two SVEAs (svea_a and svea_b) in simulation, each with its own static_path_follower node
