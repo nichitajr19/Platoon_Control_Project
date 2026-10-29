@@ -7,6 +7,9 @@ from svea_core.controllers.pure_pursuit import PurePursuitController
 from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
+from nav_msgs.msg import OccupancyGrid
+from rclpy.qos import QoSProfile, DurabilityPolicy
+
 
 
 class static_path_follower(rx.Node):
@@ -47,6 +50,11 @@ class static_path_follower(rx.Node):
         path: ShowPath for visualizing the path.
     """
 
+    map_qos = QoSProfile(
+        depth=1,
+        durability=DurabilityPolicy.TRANSIENT_LOCAL
+    )
+
     DELTA_TIME = 0.1
     TRAJ_LEN = 40 # default value is 20
 
@@ -61,6 +69,46 @@ class static_path_follower(rx.Node):
     
     goal_marker = ShowMarker() # for goal visualization
     path = ShowPath() # for path visualization
+
+    obstacle_list = []
+
+    # Map Subscriber
+    map_sub = rx.Subscriber(OccupancyGrid, "/map", qos_profile=map_qos)
+
+    @map_sub
+    def map_callback(self, msg):
+
+        # Only extrace once, since the map is static
+        if len(self.obstacle_list) > 0:
+            return
+
+        self.get_logger().info("Received map, extracting obstacles...")
+        
+        resolution = msg.info.resolution
+        origin_x = msg.info.origin.position.x
+        origin_y = msg.info.origin.position.y
+        width = msg.info.width
+        height = msg.info.height
+
+        self.get_logger().info(f"Map info: resolution={resolution}, origin=({origin_x}, {origin_y}), width={width}, height={height}")
+        
+        grid = np.array(msg.data).reshape((height, width))
+        
+        temp_obstacles = []
+        # Downsample with 5
+        step = 5 
+        for y in range(0, height, step):
+            for x in range(0, width, step):
+                # Occupied cells extraction
+                if grid[y, x] == 100:
+                    wx = origin_x + (x + 0.5) * resolution
+                    wy = origin_y + (y + 0.5) * resolution
+                    temp_obstacles.append((wx, wy))
+                    
+        self.obstacle_list = temp_obstacles
+        self.get_logger().info(f"Extracted {len(self.obstacle_list)} obstacle points.")
+
+
 
     def on_startup(self):
         """
@@ -89,6 +137,8 @@ class static_path_follower(rx.Node):
         self.actuation.enable_difflock() 
 
         self.create_timer(self.DELTA_TIME, self.loop)
+
+        self.obstacle_list = []  # Initialize the obstacle list
         
         def logger():
             self.goal_marker.place([*self.goal, 0.5], color='blue')
@@ -114,6 +164,11 @@ class static_path_follower(rx.Node):
 
         steering, velocity = self.controller.compute_control(state)
         # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
+
+        if self.obstacle_avoidance(x, y):
+            velocity = 0.0
+            self.get_logger().warn("Obstacle detected! Stopping.")
+
         self.actuation.send_control(steering, velocity)
 
     def update_goal(self):
@@ -148,6 +203,15 @@ class static_path_follower(rx.Node):
 
         self.controller.traj_x = xs
         self.controller.traj_y = ys
+
+    def obstacle_avoidance(self, x, y):
+        # Only check if there are obstacles nearby, actual control is handled in the loop
+        for obs in self.obstacle_list:
+            obs_x, obs_y = obs
+            distance = np.sqrt((x - obs_x) ** 2 + (y - obs_y) ** 2)
+            if distance < 0.3:  # Threshold distance for obstacle avoidance
+                # self.get_logger().warn(f"Obstacle detected at ({obs_x}, {obs_y})! Stopping.")
+                return True
 
 if __name__ == '__main__':
     static_path_follower.main()
