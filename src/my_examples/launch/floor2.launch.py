@@ -13,6 +13,11 @@ def main(
     initial_pose_a: float = +0.9,
     target_velocity: float = 0.4,
 ):
+
+    # ros2 launch passa gli argomenti come stringhe
+    is_sim = str(is_sim).lower() in ("true", "1", "yes")
+    use_foxglove = str(use_foxglove).lower() in ("true", "1", "yes")
+    
     bl = BetterLaunch()
 
     if not is_sim:
