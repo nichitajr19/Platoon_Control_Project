@@ -48,7 +48,7 @@ class static_path_follower(rx.Node):
     """
 
     DELTA_TIME = 0.1
-    TRAJ_LEN = 20
+    TRAJ_LEN = 40 # default value is 20
 
     points = rx.Parameter([1.0, 0.0, 0.62, 0.78, -0.22, 0.98, -0.9, 0.44, -0.9, -0.43, -0.22, -0.97, 0.62, -0.78, 1.0, -0.0])
     target_velocity = rx.Parameter(0.4)
@@ -78,7 +78,7 @@ class static_path_follower(rx.Node):
 
         self.controller = PurePursuitController()
         self.controller.target_velocity = self.target_velocity
-        self.controller.termination_distance = 0.5
+        self.controller.termination_distance = 0.8 # default value is 0.5
 
         state = self.localizer.get_state()
         x, y, yaw, vel = state
@@ -134,8 +134,18 @@ class static_path_follower(rx.Node):
         position, and updates the controller's trajectory points.
         The trajectory is visualized using the ShowPath interface.
         """
-        xs = np.linspace(x, self.goal[0], self.TRAJ_LEN)
-        ys = np.linspace(y, self.goal[1], self.TRAJ_LEN)
+        # Using last goal as the starting point of new trajectory
+        last_goal = self._points[self.curr - 1]
+        xs = np.linspace(last_goal[0], self.goal[0], self.TRAJ_LEN)
+        ys = np.linspace(last_goal[1], self.goal[1], self.TRAJ_LEN)
+
+
+        # Generate a linear trajectory from the current position to the goal position
+        # xs = np.linspace(x, self.goal[0], self.TRAJ_LEN)
+        # ys = np.linspace(y, self.goal[1], self.TRAJ_LEN)
+
+
+
         self.controller.traj_x = xs
         self.controller.traj_y = ys
 
