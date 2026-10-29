@@ -51,6 +51,7 @@ class PurePursuitController:
         self.error_sum = 0.0
         self.last_index = 0
         self.is_finished = False
+        self.is_all_goals_finished = False
 
     def compute_control(self, state, target=None):
         steering = self.compute_steering(state, target)

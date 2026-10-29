@@ -155,19 +155,27 @@ class static_path_follower(rx.Node):
         If the controller has finished following the path, it updates the goal
         and trajectory based on the next point in the path.
         """
-        state = self.localizer.get_state()
-        x, y, yaw, vel = state
+        if not self.controller.is_all_goals_finished:
+            state = self.localizer.get_state()
+            x, y, yaw, vel = state
 
-        if self.controller.is_finished:
-            self.update_goal()
-            self.update_traj(x, y)
+            if self.controller.is_finished:
+                self.update_goal()
+                if not self.controller.is_all_goals_finished:
+                    self.update_traj(x, y)
 
-        steering, velocity = self.controller.compute_control(state)
-        # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
+            steering, velocity = self.controller.compute_control(state)
+            # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
 
-        if self.obstacle_avoidance(x, y):
-            velocity = 0.0
-            self.get_logger().warn("Obstacle detected! Stopping.")
+            if self.obstacle_avoidance(x, y, threshold = 0.3):
+                velocity = 0.0
+                self.get_logger().warn("Obstacle detected! Stopping.")
+
+        
+        # Parking behaviour
+        else:
+            # TODO: Parking behavior
+            self.parking(self.localizer.get_state())
 
         self.actuation.send_control(steering, velocity)
 
@@ -178,9 +186,20 @@ class static_path_follower(rx.Node):
         incremented, and the goal marker is updated.
         """
         self.curr += 1
-        self.curr %= len(self._points)
+        if self.curr == len(self._points):
+            self.goal = self._points[0]
+            self.controller.is_finished = False
+            self.get_logger().info("All goals finished, wrapping around to the first point.")
+            return
+
+        if self.curr > len(self._points):
+            self.controller.is_all_goals_finished = True
+            self.get_logger().info("Start parking behavior.")
+            return
+            
         self.goal = self._points[self.curr]
         self.controller.is_finished = False
+        
 
     def update_traj(self, x, y):
         """
@@ -204,14 +223,37 @@ class static_path_follower(rx.Node):
         self.controller.traj_x = xs
         self.controller.traj_y = ys
 
-    def obstacle_avoidance(self, x, y):
+    def obstacle_avoidance(self, x, y, threshold=0.3):
         # Only check if there are obstacles nearby, actual control is handled in the loop
         for obs in self.obstacle_list:
             obs_x, obs_y = obs
             distance = np.sqrt((x - obs_x) ** 2 + (y - obs_y) ** 2)
-            if distance < 0.3:  # Threshold distance for obstacle avoidance
+            if distance < threshold:  # Threshold distance for obstacle avoidance
                 # self.get_logger().warn(f"Obstacle detected at ({obs_x}, {obs_y})! Stopping.")
                 return True
+    
+    def parking(self, state):
+        # A simple practice parking behavior: turning left and stay aligned with the wall
+        yaw_init = state[2]
+        
+        while True:  # Rotate until facing left (90 degrees)
+            
+            state = self.localizer.get_state()
+            yaw = state[2]
+            yaw_increment = yaw_init - yaw
+
+            if yaw_increment < 1.4:
+                # Simple proportional controller for parking
+                steering = 0.5 * (1.4 - yaw_increment)  # Turn left
+                velocity = 0.25  # Slowly move forward while turning 
+                
+                self.actuation.send_control(steering, velocity)
+            
+            else:
+                self.get_logger().info("Parking complete.")
+                self.actuation.send_control(0.0, 0.0)  # Stop the vehicle
+                break
+
 
 if __name__ == '__main__':
     static_path_follower.main()
