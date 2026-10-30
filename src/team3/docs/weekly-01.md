@@ -14,7 +14,10 @@
     - implemented path filleting: each 90° corner of the waypoint path is replaced by a tangent circular arc
     - implemented a tracking-error metric: published as a `std_msgs/Float64` topic and plotted live in Foxglove
     - set up an A/B comparison in simulation (`svea_a` improved vs `svea_b` original)
-- [Name #4] worked on ...
+- [Stefano] worked on introduction Tasks
+    - implemented dynamic look-ahead in the pure pursuit controller: Lf = clip(k*v + Lfc, Lf_min, Lf_max), used both for target selection and steering
+    - implemented proportional speed scaling: target speed is reduced when the steering angle is large
+    - compared my controller (svea_a, on the filleted path) against the original (svea_b) in simulation; parameters are a first attempt, not tuned yet
 
 ## Blockers
 
@@ -24,7 +27,9 @@
 - [Yuhao] spending much time on familiarizing the tutorial and code (mainly interfaces)
 - [Nichita] on svea7 the vehicle does not localize: the wheel odometry topics stay silent while the wheels turn, so the demo on the real vehicle is not working yet
 - [Nichita] spent time on Docker/WSL and Foxglove connectivity (host network does not work on Docker Desktop)
-
+- [Stefano] could not test on the real vehicle: the robot does not localize
+- [Stefano] spent a lot of time familiarizing with GitHub and on Foxglove connectivity
+- [Stefano] spent a lot of time understanding what the task was asking for, since the description was not clear
 ## Team Solutions
 
 - [Nichita] will ask the course staff about the wheel odometry on svea7 (or try another vehicle)
