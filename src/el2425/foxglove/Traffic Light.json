@@ -1,0 +1,165 @@
+{
+    "configById": {
+        "SourceInfo!2kz9i49": {},
+        "TopicGraph!2usnx4p": {},
+        "Plot!1jyvlsb": {
+            "paths": [
+                {
+                    "value": "/vehicle_estimated_acc.data",
+                    "enabled": true,
+                    "timestampMethod": "receiveTime",
+                    "label": "Estimated Acceleration"
+                },
+                {
+                    "value": "/vehicle_measured_acc.data",
+                    "enabled": true,
+                    "timestampMethod": "receiveTime",
+                    "label": "Measured Acceleration"
+                }
+            ],
+            "minYValue": -2,
+            "maxYValue": 2,
+            "showXAxisLabels": true,
+            "showYAxisLabels": true,
+            "showLegend": true,
+            "legendDisplay": "top",
+            "showPlotValuesInLegend": true,
+            "isSynced": true,
+            "xAxisVal": "timestamp",
+            "followingViewWidth": 10,
+            "foxglovePanelTitle": "Acceleration [m/s²]"
+        },
+        "Gauge!23o7zrm": {
+            "path": "/odometry/local.twist.twist.linear.x",
+            "minValue": 0,
+            "maxValue": 1.5,
+            "colorMap": "turbo",
+            "colorMode": "colormap",
+            "reverse": false,
+            "foxglovePanelTitle": "Velocity [m/s]"
+        },
+        "RawMessages!light_a_state": {
+            "diffEnabled": false,
+            "diffMethod": "custom",
+            "diffTopicPath": "",
+            "showFullMessageForDiff": false,
+            "topicPath": "/light_a/state",
+            "foxglovePanelTitle": "Light A State"
+        },
+        "RawMessages!light_a_time": {
+            "diffEnabled": false,
+            "diffMethod": "custom",
+            "diffTopicPath": "",
+            "showFullMessageForDiff": false,
+            "topicPath": "/light_a/time_left",
+            "foxglovePanelTitle": "Light A Time Left"
+        },
+        "RawMessages!light_b_state": {
+            "diffEnabled": false,
+            "diffMethod": "custom",
+            "diffTopicPath": "",
+            "showFullMessageForDiff": false,
+            "topicPath": "/light_b/state",
+            "foxglovePanelTitle": "Light B State"
+        },
+        "RawMessages!light_b_time": {
+            "diffEnabled": false,
+            "diffMethod": "custom",
+            "diffTopicPath": "",
+            "showFullMessageForDiff": false,
+            "topicPath": "/light_b/time_left",
+            "foxglovePanelTitle": "Light B Time Left"
+        },
+        "Tab!1tsoyyt": {
+            "activeTabIdx": 0,
+            "tabs": [
+                {
+                    "title": "Car Data",
+                    "layout": {
+                        "first": {
+                            "first": "Plot!1jyvlsb",
+                            "second": "Gauge!23o7zrm",
+                            "direction": "column",
+                            "splitPercentage": 50
+                        },
+                        "second": {
+                            "first": {
+                                "first": "RawMessages!light_a_state",
+                                "second": "RawMessages!light_a_time",
+                                "direction": "column",
+                                "splitPercentage": 50
+                            },
+                            "second": {
+                                "first": "RawMessages!light_b_state",
+                                "second": "RawMessages!light_b_time",
+                                "direction": "column",
+                                "splitPercentage": 50
+                            },
+                            "direction": "row",
+                            "splitPercentage": 50
+                        },
+                        "direction": "row",
+                        "splitPercentage": 40
+                    }
+                }
+            ]
+        },
+        "3D!18i6zy7": {
+            "cameraState": {
+                "perspective": true,
+                "distance": 25,
+                "phi": 60,
+                "thetaOffset": 45,
+                "targetOffset": [
+                    0,
+                    0,
+                    0
+                ],
+                "target": [
+                    0,
+                    0,
+                    0
+                ],
+                "targetOrientation": [
+                    0,
+                    0,
+                    0,
+                    1
+                ],
+                "fovy": 45,
+                "near": 0.5,
+                "far": 5000
+            },
+            "followMode": "follow-pose",
+            "followTf": "base_link",
+            "topics": {
+                "/map": {
+                    "visible": true
+                },
+                "/scan": {
+                    "visible": true
+                },
+                "/path_plan": {
+                    "visible": true
+                },
+                "/past_path": {
+                    "visible": true
+                },
+                "/goal_marker/goal_marker": {
+                    "visible": true
+                }
+            }
+        }
+    },
+    "globalVariables": {},
+    "userNodes": {},
+    "playbackConfig": {
+        "speed": 1
+    },
+    "layout": {
+        "direction": "row",
+        "first": "Tab!1tsoyyt",
+        "second": "3D!18i6zy7",
+        "splitPercentage": 40
+    }
+}
