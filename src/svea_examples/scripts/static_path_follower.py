@@ -151,38 +151,67 @@ class static_path_follower(rx.Node):
         self.create_timer(1, logger)
 
         # Acquire the position of the traffic light, for now it is pre-defined
-        self.traffic_light_pos = np.array([1.731, -1.179])  # Position of the traffic light
+        self.traffic_light_pos_a = np.array([1.731, -1.179])  # Position of the traffic light
+        self.traffic_light_pos_b = np.array([8.0, 8.028])  # Position of the second traffic light
 
         # Initialize traffic light state and time left
-        self.traffic_light_state = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
-        self.traffic_light_time_left = 0.0                # Time left until the traffic light changes
+        self.traffic_light_state_a = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
+        self.traffic_light_state_b = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
+        self.traffic_light_time_left_a = 0.0                # Time left until the traffic light changes
+        self.traffic_light_time_left_b = 0.0                # Time left until the traffic light changes
 
 
     @rx.Subscriber(String, "/light_a/state")
-    def traffic_light_state_callback(self, msg):
+    def traffic_light_state_callback_a(self, msg):
         """
         Callback function for the traffic light state subscriber. It updates the
         traffic light state based on the received message.
         """
         if msg.data == 'Rd':
-            self.traffic_light_state = 0
+            self.traffic_light_state_a = 0
         elif msg.data == 'YG':
-            self.traffic_light_state = 1
+            self.traffic_light_state_a = 1
         elif msg.data == 'Gr':
-            self.traffic_light_state = 2
+            self.traffic_light_state_a = 2
         elif msg.data == 'YR':
-            self.traffic_light_state = 3
+            self.traffic_light_state_a = 3
 
-        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state}")
+        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_a}")
 
     @rx.Subscriber(Float32, "/light_a/time_left")
-    def traffic_light_time_left_callback(self, msg):
+    def traffic_light_time_left_callback_a(self, msg):
         """
         Callback function for the traffic light time left subscriber. It updates the
         time left until the traffic light changes based on the received message.
         """
-        self.traffic_light_time_left = msg.data
-        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left}")
+        self.traffic_light_time_left_a = msg.data
+        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_a}")
+
+    @rx.Subscriber(String, "/light_b/state")
+    def traffic_light_state_callback_b(self, msg):
+        """
+        Callback function for the traffic light state subscriber. It updates the
+        traffic light state based on the received message.
+        """
+        if msg.data == 'Rd':
+            self.traffic_light_state_b = 0
+        elif msg.data == 'YG':
+            self.traffic_light_state_b = 1
+        elif msg.data == 'Gr':
+            self.traffic_light_state_b = 2
+        elif msg.data == 'YR':
+            self.traffic_light_state_b = 3
+
+        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_b}")
+
+    @rx.Subscriber(Float32, "/light_b/time_left")
+    def traffic_light_time_left_callback_b(self, msg):
+        """
+        Callback function for the traffic light time left subscriber. It updates the
+        time left until the traffic light changes based on the received message.
+        """
+        self.traffic_light_time_left_b = msg.data
+        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_b}")
 
     def loop(self):
         """
@@ -206,10 +235,13 @@ class static_path_follower(rx.Node):
             # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
 
             # Crazy test: Giving 1.2 velocity to robot with all non-Red light states, and 0.0 velocity with Red light state
-            if self.traffic_light_state == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos) < 0.8 and x < self.traffic_light_pos[0]:  # Red light, near the traffic light, and approaching it instead of moving away
+            if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < 0.8 and x < self.traffic_light_pos_a[0]:  # Red light, near the traffic light, and approaching it instead of moving away
                 velocity = 0.0
             else:
-                velocity = 1.2
+                if self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < 0.8 and x < self.traffic_light_pos_b[0]:  # Red light, near the traffic light, and approaching it instead of moving away
+                    velocity = 0.0
+                else:
+                    velocity = 1.2
 
             if self.obstacle_avoidance(x, y, threshold = 0.3):
                 velocity = 0.0
