@@ -11,18 +11,11 @@ def main(
     initial_pose_x: float = -7.4,
     initial_pose_y: float = -15.4,
     initial_pose_a: float = +0.9,
-    target_velocity: float = 0.4,
+    target_velocity: float = 1.2,
+    fillet_radius: float = 0.8,
     real_ld: bool = False,
     wait_for_go: bool = False,
-    ab_test: bool = False,
 ):
-    # conversion of string parameters to boolean
-    is_sim = str(is_sim).lower() in ("true", "1", "yes")
-    use_foxglove = str(use_foxglove).lower() in ("true", "1", "yes")
-    real_ld = str(real_ld).lower() in ("true", "1", "yes")
-    wait_for_go = str(wait_for_go).lower() in ("true", "1", "yes")
-    ab_test = str(ab_test).lower() in ("true", "1", "yes")
-    
     bl = BetterLaunch()
 
     if not is_sim:
@@ -44,20 +37,17 @@ def main(
                     params={'points': POINTS, 
                             'is_sim': is_sim,
                             'target_velocity': target_velocity,
+                            'fillet_radius': fillet_radius,
                             'real_ld': real_ld,
                             'wait_for_go': wait_for_go})
 
     if is_sim:
-        # Start one Svea, or two in case of A/B test
+        # Start two SVEAs (svea_a and svea_b) in simulation, each with its own static_path_follower node
 
         INITIAL_POSES = {
             "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
-            "svea_b": (initial_pose_x, initial_pose_y, initial_pose_a),
+            # "svea_b": (0.0, 0.0, 0.0),
         }
-        
-        if not ab_test:
-            INITIAL_POSES.pop("svea_b")
-
 
         bl.node("nav2_map_server", "map_server",
                 name="map_server",
@@ -85,9 +75,10 @@ def main(
                             "points": POINTS,
                             "is_sim": is_sim,
                             "target_velocity": target_velocity,
-                            "localization/base_frame": f"{name}/base_link",
+                            "fillet_radius": fillet_radius,
                             "real_ld": real_ld,
                             "wait_for_go": wait_for_go,
+                            "localization/base_frame": f"{name}/base_link",
                         })
     if use_foxglove:
         bl.include("foxglove_bridge", "foxglove_bridge_launch.xml")
