@@ -3,16 +3,89 @@
 import numpy as np
 
 from svea_core.interfaces import LocalizationInterface
-from my_examples.controllers.pure_pursuit import PurePursuitController
+from svea_core.controllers.pure_pursuit import PurePursuitController
 from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
-import math
-from std_msgs.msg import Float64, Empty
-
+from nav_msgs.msg import OccupancyGrid
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped
-from my_examples.path_utils import fillet_path, cross_track_error
+from std_msgs.msg import String, Float32, Float64, Empty
+from rclpy.qos import QoSProfile, DurabilityPolicy
+
+
+def fillet_path(waypoints, radius, step=0.1):
+    """Create a dense closed path with rounded corners."""
+    points = np.asarray(waypoints, dtype=float)
+    if points.ndim != 2 or points.shape[1] != 2:
+        raise ValueError("Waypoints must be a sequence of 2D coordinates.")
+    if len(points) > 3 and np.allclose(points[0], points[-1]):
+        points = points[:-1]
+    if len(points) < 3:
+        raise ValueError("A closed path requires at least three 2D waypoints.")
+    if radius <= 0:
+        raise ValueError("The fillet radius must be positive.")
+    if np.any(np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1) == 0):
+        raise ValueError("Consecutive waypoints must be distinct.")
+
+    corners = []
+    for i in range(len(points)):
+        p0, p1, p2 = points[i - 1], points[i], points[(i + 1) % len(points)]
+        u1 = (p0 - p1) / np.linalg.norm(p0 - p1)
+        u2 = (p2 - p1) / np.linalg.norm(p2 - p1)
+        theta = np.arccos(np.clip(u1 @ u2, -1.0, 1.0))
+        if np.isclose(theta, 0.0) or np.isclose(theta, np.pi):
+            raise ValueError("Waypoints must form non-degenerate corners.")
+        distance = radius / np.tan(theta / 2)
+        bisector = (u1 + u2) / np.linalg.norm(u1 + u2)
+        center = p1 + bisector * radius / np.sin(theta / 2)
+        corners.append((p1 + u1 * distance, p1 + u2 * distance, center, distance))
+
+    for i in range(len(points)):
+        side_length = np.linalg.norm(points[(i + 1) % len(points)] - points[i])
+        if corners[i][3] + corners[(i + 1) % len(points)][3] > side_length:
+            raise ValueError(f"Fillet radius {radius} is too large for side {i}.")
+
+    path = []
+    for i, (start, end, center, _) in enumerate(corners):
+        start_angle = np.arctan2(*(start - center)[::-1])
+        end_angle = np.arctan2(*(end - center)[::-1])
+        angle_delta = (end_angle - start_angle + np.pi) % (2 * np.pi) - np.pi
+        count = max(2, int(abs(angle_delta) * radius / step))
+        angles = np.linspace(start_angle, start_angle + angle_delta, count)
+        path.extend(
+            center + radius * np.stack((np.cos(angles), np.sin(angles)), axis=1)
+        )
+
+        next_start = corners[(i + 1) % len(points)][0]
+        count = max(2, int(np.linalg.norm(next_start - end) / step))
+        path.extend(np.linspace(end, next_start, count))
+    return np.asarray(path)
+
+
+def cross_track_error(path, x, y):
+    """Return signed distance from a point to a closed polyline."""
+    distances = np.hypot(path[:, 0] - x, path[:, 1] - y)
+    nearest = int(np.argmin(distances))
+    best = None
+    for start, end in (
+        (path[nearest - 1], path[nearest]),
+        (path[nearest], path[(nearest + 1) % len(path)]),
+    ):
+        segment = end - start
+        fraction = np.clip(
+            ((x - start[0]) * segment[0] + (y - start[1]) * segment[1])
+            / max(segment @ segment, 1e-12),
+            0.0,
+            1.0,
+        )
+        projection = start + fraction * segment
+        distance = np.hypot(x - projection[0], y - projection[1])
+        side = segment[0] * (y - start[1]) - segment[1] * (x - start[0])
+        if best is None or distance < best[0]:
+            best = (distance, 1.0 if side >= 0 else -1.0)
+    return best[0] * best[1]
+
 
 
 class static_path_follower(rx.Node):
@@ -21,9 +94,10 @@ class static_path_follower(rx.Node):
 
     #**Background**
 
-    This script implements a simple Pure Pursuit controller that follows a
-    predefined path. The path is defined by a set of points, and the controller
-    computes the steering angle and velocity to follow the path.
+    This script implements a Pure Pursuit controller that follows a rounded,
+    closed path. The path is defined by a set of points, and the controller
+    computes steering and velocity while respecting traffic lights and nearby
+    map obstacles.
 
     The script also includes visualization of the goal and the path being
     followed.
@@ -36,7 +110,7 @@ class static_path_follower(rx.Node):
 
     To run the Pure Pursuit example in simulation, you can use the following command:
     ```bash
-    ros2 launch svea_examples floor2.xml is_sim:=true
+    ros2 launch svea_examples floor2.launch.py is_sim:=true
     ```
     This launch file includes the following components, with example parameters:
 
@@ -53,11 +127,16 @@ class static_path_follower(rx.Node):
         path: ShowPath for visualizing the path.
     """
 
+    map_qos = QoSProfile(
+        depth=1,
+        durability=DurabilityPolicy.TRANSIENT_LOCAL
+    )
+
     DELTA_TIME = 0.1
 
-    points = rx.Parameter([1.0, 0.0, 0.62, 0.78, -0.22, 0.98, -0.9, 0.44, -0.9, -0.43, -0.22, -0.97, 0.62, -0.78, 1.0, -0.0])
-    target_velocity = rx.Parameter(0.4)
-    fillet_radius = rx.Parameter(1.5)
+    points = rx.Parameter([-2.3, -7.1, 10.5, 11.7, 5.7, 15.0, -7.3, -4.3])
+    target_velocity = rx.Parameter(1.2)
+    fillet_radius = rx.Parameter(0.8)
     real_ld = rx.Parameter(False)
     wait_for_go = rx.Parameter(False)
     is_sim = rx.Parameter(True)
@@ -69,6 +148,49 @@ class static_path_follower(rx.Node):
     
     goal_marker = ShowMarker() # for goal visualization
     path = ShowPath() # for path visualization
+
+    obstacle_list = []
+
+    # Map Subscriber
+    map_sub = rx.Subscriber(OccupancyGrid, "/map", qos_profile=map_qos)
+
+    # Traffic Light Subscriber
+    # traffic_light_state_sub = rx.Subscriber(String, "/traffic_light/state", callback=lambda msg: self.get_logger().info(f"Traffic light state: {msg.data}"))
+
+    @map_sub
+    def map_callback(self, msg):
+
+        # Only extrace once, since the map is static
+        if len(self.obstacle_list) > 0:
+            return
+
+        self.get_logger().info("Received map, extracting obstacles...")
+        
+        resolution = msg.info.resolution
+        origin_x = msg.info.origin.position.x
+        origin_y = msg.info.origin.position.y
+        width = msg.info.width
+        height = msg.info.height
+
+        self.get_logger().info(f"Map info: resolution={resolution}, origin=({origin_x}, {origin_y}), width={width}, height={height}")
+        
+        grid = np.array(msg.data).reshape((height, width))
+        
+        temp_obstacles = []
+        # Downsample with 5
+        step = 5 
+        for y in range(0, height, step):
+            for x in range(0, width, step):
+                # Occupied cells extraction
+                if grid[y, x] == 100:
+                    wx = origin_x + (x + 0.5) * resolution
+                    wy = origin_y + (y + 0.5) * resolution
+                    temp_obstacles.append((wx, wy))
+                    
+        self.obstacle_list = temp_obstacles
+        self.get_logger().info(f"Extracted {len(self.obstacle_list)} obstacle points.")
+
+
 
     def on_startup(self):
         """
@@ -83,48 +205,104 @@ class static_path_follower(rx.Node):
         """
         # Convert parameter to numerical list
         self._points = np.array(self.points).reshape(-1, 2).tolist()
-
-        self.ref_path = fillet_path(self._points, self.fillet_radius)
+        self.ref_path = fillet_path(self._points, float(self.fillet_radius))
         self.ref_pub = self.create_publisher(Path, 'fillet_path', 10)
 
         self.controller = PurePursuitController()
-        self.controller.real_ld = self.real_ld
         self.controller.target_velocity = self.target_velocity
-        self.controller.termination_distance = 0.5      # quello di svea_core
-
-        state = self.localizer.get_state()
-        x, y, yaw, vel = state
+        self.controller.termination_distance = 0.8 # default value is 0.5
+        self.controller.real_ld = self.real_ld
+        self.controller.is_looping = True
+        self.controller.traj_x = self.ref_path[:, 0].tolist()
+        self.controller.traj_y = self.ref_path[:, 1].tolist()
 
         self.curr = 0
         self.goal = self._points[self.curr]
-        
-        loop2 = np.vstack([self.ref_path, self.ref_path]).tolist()
-        self.controller.traj_x = [p[0] for p in loop2]
-        self.controller.traj_y = [p[1] for p in loop2]
-        
         self.actuation.enable_difflock() 
 
         self.err_pub = self.create_publisher(Float64, 'tracking_error', 10)
-
         self.started = not self.wait_for_go
         if self.wait_for_go:
             self.create_subscription(Empty, '/go', self.on_go, 10)
 
-
-        self.create_timer(self.DELTA_TIME, self.loop)
-        
         def logger():
             self.goal_marker.place([*self.goal, 0.5], color='blue')
             self.path.publish_path(self.controller.traj_x,
                                    self.controller.traj_y)
-            
             self.ref_pub.publish(self.make_path_msg(self.ref_path))
-        
         self.create_timer(1, logger)
 
-    def on_go(self, msg):
+        if "obstacle_list" not in self.__dict__:
+            self.obstacle_list = []
+
+        # Acquire the position of the traffic light, for now it is pre-defined
+        self.traffic_light_pos_a = np.array([1.731, -1.179])  # Position of the traffic light
+        self.traffic_light_pos_b = np.array([8.0, 8.028])  # Position of the second traffic light
+
+        # Initialize traffic light state and time left
+        self.traffic_light_state_a = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
+        self.traffic_light_state_b = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
+        self.traffic_light_time_left_a = 0.0                # Time left until the traffic light changes
+        self.traffic_light_time_left_b = 0.0                # Time left until the traffic light changes
+
+        self.create_timer(self.DELTA_TIME, self.loop)
+
+    def on_go(self, _msg):
         self.started = True
         self.get_logger().info("GO")
+
+
+    @rx.Subscriber(String, "/light_a/state")
+    def traffic_light_state_callback_a(self, msg):
+        """
+        Callback function for the traffic light state subscriber. It updates the
+        traffic light state based on the received message.
+        """
+        if msg.data == 'Rd':
+            self.traffic_light_state_a = 0
+        elif msg.data == 'YG':
+            self.traffic_light_state_a = 1
+        elif msg.data == 'Gr':
+            self.traffic_light_state_a = 2
+        elif msg.data == 'YR':
+            self.traffic_light_state_a = 3
+
+        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_a}")
+
+    @rx.Subscriber(Float32, "/light_a/time_left")
+    def traffic_light_time_left_callback_a(self, msg):
+        """
+        Callback function for the traffic light time left subscriber. It updates the
+        time left until the traffic light changes based on the received message.
+        """
+        self.traffic_light_time_left_a = msg.data
+        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_a}")
+
+    @rx.Subscriber(String, "/light_b/state")
+    def traffic_light_state_callback_b(self, msg):
+        """
+        Callback function for the traffic light state subscriber. It updates the
+        traffic light state based on the received message.
+        """
+        if msg.data == 'Rd':
+            self.traffic_light_state_b = 0
+        elif msg.data == 'YG':
+            self.traffic_light_state_b = 1
+        elif msg.data == 'Gr':
+            self.traffic_light_state_b = 2
+        elif msg.data == 'YR':
+            self.traffic_light_state_b = 3
+
+        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_b}")
+
+    @rx.Subscriber(Float32, "/light_b/time_left")
+    def traffic_light_time_left_callback_b(self, msg):
+        """
+        Callback function for the traffic light time left subscriber. It updates the
+        time left until the traffic light changes based on the received message.
+        """
+        self.traffic_light_time_left_b = msg.data
+        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_b}")
 
     def loop(self):
         """
@@ -136,40 +314,79 @@ class static_path_follower(rx.Node):
         and trajectory based on the next point in the path.
         """
         if not self.started:
+            self.actuation.send_control(0.0, 0.0)
             return
 
         state = self.localizer.get_state()
-        x, y, yaw, vel = state
+        x, y, _, _ = state
+        steering, _ = self.controller.compute_control(state)
 
-        steering, velocity = self.controller.compute_control(state)
-        # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
+        if self.traffic_light_state_a == 0 and np.linalg.norm(
+            np.array([x, y]) - self.traffic_light_pos_a
+        ) < 0.8 and x < self.traffic_light_pos_a[0]:
+            velocity = 0.0
+        elif self.traffic_light_state_b == 0 and np.linalg.norm(
+            np.array([x, y]) - self.traffic_light_pos_b
+        ) < 0.8 and x < self.traffic_light_pos_b[0]:
+            velocity = 0.0
+        else:
+            velocity = self.target_velocity
+
+        if self.obstacle_avoidance(x, y, threshold=0.3):
+            velocity = 0.0
+            self.get_logger().warn("Obstacle detected! Stopping.")
+
         self.actuation.send_control(steering, velocity)
-
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
-
     def tracking_error(self, x, y):
-        """Errore trasversale con segno [m] rispetto al segmento fisso
-        waypoint precedente -> goal. Positivo = veicolo a sinistra."""
-        # a = self._points[(self.curr - 1) % len(self._points)]
-        # b = self.goal
-        # dx, dy = b[0] - a[0], b[1] - a[1]
-        # return (dx * (y - a[1]) - dy * (x - a[0])) / math.hypot(dx, dy)
-
         return cross_track_error(self.ref_path, x, y)
-    
-    def make_path_msg(self, pts):
+
+    def make_path_msg(self, points):
         msg = Path()
         msg.header.frame_id = 'map'
         msg.header.stamp = self.get_clock().now().to_msg()
-        for px, py in pts:
-            ps = PoseStamped()
-            ps.header = msg.header
-            ps.pose.position.x = float(px)
-            ps.pose.position.y = float(py)
-            ps.pose.orientation.w = 1.0
-            msg.poses.append(ps)
+        for px, py in points:
+            pose = PoseStamped()
+            pose.header = msg.header
+            pose.pose.position.x = float(px)
+            pose.pose.position.y = float(py)
+            pose.pose.orientation.w = 1.0
+            msg.poses.append(pose)
         return msg
+
+    def obstacle_avoidance(self, x, y, threshold=0.3):
+        # Only check if there are obstacles nearby, actual control is handled in the loop
+        for obs in self.obstacle_list:
+            obs_x, obs_y = obs
+            distance = np.sqrt((x - obs_x) ** 2 + (y - obs_y) ** 2)
+            if distance < threshold:  # Threshold distance for obstacle avoidance
+                # self.get_logger().warn(f"Obstacle detected at ({obs_x}, {obs_y})! Stopping.")
+                return True
+        return False
+    
+    def parking(self, state):
+        # A simple practice parking behavior: turning left and stay aligned with the wall
+        yaw_init = state[2]
+        
+        while True:  # Rotate until facing left (90 degrees)
+            
+            state = self.localizer.get_state()
+            yaw = state[2]
+            yaw_increment = yaw_init - yaw
+
+            if yaw_increment < 1.4:
+                # Simple proportional controller for parking
+                steering = 0.5 * (1.4 - yaw_increment)  # Turn left
+                velocity = 0.25  # Slowly move forward while turning 
+                
+                self.actuation.send_control(steering, velocity)
+            
+            else:
+                self.get_logger().info("Parking complete.")
+                self.actuation.send_control(0.0, 0.0)  # Stop the vehicle
+                break
+
 
 if __name__ == '__main__':
     static_path_follower.main()

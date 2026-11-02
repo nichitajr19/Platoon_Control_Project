@@ -2,8 +2,7 @@
 from better_launch import BetterLaunch, launch_this
 
 MAP_NAME = "floor2"
-# POINTS: list = [-2.3, -7.1, 10.5, 11.7, 5.7, 15.0, -7.3, -4.3]
-POINTS: list = [-2.3, -7.1, 10.5, 11.7]
+POINTS: list = [-2.3, -7.1, 10.5, 11.7, 5.7, 15.0, -7.3, -4.3]
 
 @launch_this
 def main(
@@ -12,7 +11,7 @@ def main(
     initial_pose_x: float = -7.4,
     initial_pose_y: float = -15.4,
     initial_pose_a: float = +0.9,
-    target_velocity: float = 1.2,
+    target_velocity: float = 0.4,
 ):
     bl = BetterLaunch()
 
@@ -41,7 +40,7 @@ def main(
 
         INITIAL_POSES = {
             "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
-            # "svea_b": (0.0, 0.0, 0.0),
+            "svea_b": (0.0, 0.0, 0.0),
         }
 
         bl.node("nav2_map_server", "map_server",
