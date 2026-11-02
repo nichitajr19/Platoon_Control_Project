@@ -26,10 +26,10 @@ class PurePursuitController:
         dt: Time step for control updates, default is 0.01 seconds.
     """
 
-    k = 0.1  # look forward gain
-    Lfc = 0.6  # look-ahead distance
-    K_p = 0.15  # speed control propotional gain
-    K_i = 0.01  # speed control integral gain
+    k = 0.1  # look forward gain, default value is 0.1
+    Lfc = 0.6  # look-ahead distance, default value is 0.6
+    K_p = 0.15  # speed control propotional gain, default value is 0.15
+    K_i = 0.01  # speed control integral gain, default value is 0.01
     
     # Anti-windup parameters
     max_velocity = 1.0  # [m/s] maximum velocity output
@@ -51,6 +51,7 @@ class PurePursuitController:
         self.error_sum = 0.0
         self.last_index = 0
         self.is_finished = False
+        self.is_all_goals_finished = False
 
     def compute_control(self, state, target=None):
         steering = self.compute_steering(state, target)
