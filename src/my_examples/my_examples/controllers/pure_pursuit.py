@@ -39,6 +39,9 @@ class PurePursuitController:
     termination_distance = 0.5  # [m] distance to goal at which to terminate control
 
     L = 0.324  # [m] wheel base of vehicle
+    real_ld = False  # True: Ld = distanza reale dal target, False: Ld = k*v + Lfc (originale)
+
+
 
     def __init__(self, dt=0.01):
         self.dt = dt
@@ -73,9 +76,11 @@ class PurePursuitController:
         if vel < 0:  # back
             alpha = math.pi - alpha
         
-        # Lf = self.k * vel + self.Lfc
-        # delta = math.atan2(2.0 * self.L * math.sin(alpha) / Lf, 1.0)
-        Ld = max(math.hypot(tx - x, ty - y), 0.3)                       # lookahead distance
+        if self.real_ld:
+            Ld = max(math.hypot(tx - x, ty - y), 0.3)                       # lookahead distance
+        else:
+            Ld = self.k * vel + self.Lfc
+
         delta = math.atan2(2.0 * self.L * math.sin(alpha) / Ld, 1.0)    # steering angle
         
         return delta

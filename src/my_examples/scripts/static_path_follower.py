@@ -14,8 +14,6 @@ from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped
 from my_examples.path_utils import fillet_path, cross_track_error
 
-from svea_core.controllers.pure_pursuit import PurePursuitController as OriginalController
-
 
 class static_path_follower(rx.Node):
 
@@ -56,12 +54,12 @@ class static_path_follower(rx.Node):
     """
 
     DELTA_TIME = 0.1
-    TRAJ_LEN = 20
 
     points = rx.Parameter([1.0, 0.0, 0.62, 0.78, -0.22, 0.98, -0.9, 0.44, -0.9, -0.43, -0.22, -0.97, 0.62, -0.78, 1.0, -0.0])
     target_velocity = rx.Parameter(0.4)
-    fillet_radius = rx.Parameter(1.5) 
-    improved = rx.Parameter(True)
+    fillet_radius = rx.Parameter(1.5)
+    real_ld = rx.Parameter(False)
+    wait_for_go = rx.Parameter(False)
     is_sim = rx.Parameter(True)
     
     # Interfaces
@@ -89,13 +87,10 @@ class static_path_follower(rx.Node):
         self.ref_path = fillet_path(self._points, self.fillet_radius)
         self.ref_pub = self.create_publisher(Path, 'fillet_path', 10)
 
-        if self.improved:
-            self.controller = PurePursuitController()        # il tuo, in my_examples
-        else:
-            self.controller = OriginalController()           # quello di svea_core
-    
+        self.controller = PurePursuitController()
+        self.controller.real_ld = self.real_ld
         self.controller.target_velocity = self.target_velocity
-        self.controller.termination_distance = 0.5
+        self.controller.termination_distance = 0.5      # quello di svea_core
 
         state = self.localizer.get_state()
         x, y, yaw, vel = state
@@ -103,19 +98,18 @@ class static_path_follower(rx.Node):
         self.curr = 0
         self.goal = self._points[self.curr]
         
-        if self.improved:
-            loop2 = np.vstack([self.ref_path, self.ref_path]).tolist()
-            self.controller.traj_x = [p[0] for p in loop2]
-            self.controller.traj_y = [p[1] for p in loop2]
-        else:
-            self.update_traj(x, y)        # la riga che avevi cancellato
-                
+        loop2 = np.vstack([self.ref_path, self.ref_path]).tolist()
+        self.controller.traj_x = [p[0] for p in loop2]
+        self.controller.traj_y = [p[1] for p in loop2]
+        
         self.actuation.enable_difflock() 
 
         self.err_pub = self.create_publisher(Float64, 'tracking_error', 10)
 
-        self.started = False
-        self.create_subscription(Empty, '/go', self.on_go, 10)
+        self.started = not self.wait_for_go
+        if self.wait_for_go:
+            self.create_subscription(Empty, '/go', self.on_go, 10)
+
 
         self.create_timer(self.DELTA_TIME, self.loop)
         
@@ -147,10 +141,6 @@ class static_path_follower(rx.Node):
         state = self.localizer.get_state()
         x, y, yaw, vel = state
 
-        if not self.improved and self.controller.is_finished:
-            self.update_goal()
-            self.update_traj(x, y)
-
         steering, velocity = self.controller.compute_control(state)
         # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
         self.actuation.send_control(steering, velocity)
@@ -180,30 +170,6 @@ class static_path_follower(rx.Node):
             ps.pose.orientation.w = 1.0
             msg.poses.append(ps)
         return msg
-    
-
-    def update_goal(self):
-        """
-        Update the goal to the next point in the path. If the end of the path
-        is reached, it wraps around to the beginning. The current index is
-        incremented, and the goal marker is updated.
-        """
-        self.curr += 1
-        self.curr %= len(self._points)
-        self.goal = self._points[self.curr]
-        self.controller.is_finished = False
-
-    def update_traj(self, x, y):
-        """
-        Update the trajectory based on the current state and the goal. It
-        generates a linear trajectory from the current position to the goal
-        position, and updates the controller's trajectory points.
-        The trajectory is visualized using the ShowPath interface.
-        """
-        xs = np.linspace(x, self.goal[0], self.TRAJ_LEN)
-        ys = np.linspace(y, self.goal[1], self.TRAJ_LEN)
-        self.controller.traj_x = xs
-        self.controller.traj_y = ys
 
 if __name__ == '__main__':
     static_path_follower.main()
