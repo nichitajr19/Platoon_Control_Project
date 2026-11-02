@@ -8,6 +8,7 @@ from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
 from nav_msgs.msg import OccupancyGrid
+from std_msgs.msg import String, Float32
 from rclpy.qos import QoSProfile, DurabilityPolicy
 
 
@@ -74,6 +75,9 @@ class static_path_follower(rx.Node):
 
     # Map Subscriber
     map_sub = rx.Subscriber(OccupancyGrid, "/map", qos_profile=map_qos)
+
+    # Traffic Light Subscriber
+    # traffic_light_state_sub = rx.Subscriber(String, "/traffic_light/state", callback=lambda msg: self.get_logger().info(f"Traffic light state: {msg.data}"))
 
     @map_sub
     def map_callback(self, msg):
@@ -146,6 +150,40 @@ class static_path_follower(rx.Node):
                                    self.controller.traj_y)
         self.create_timer(1, logger)
 
+        # Acquire the position of the traffic light, for now it is pre-defined
+        self.traffic_light_pos = np.array([1.731, -1.179])  # Position of the traffic light
+
+        # Initialize traffic light state and time left
+        self.traffic_light_state = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
+        self.traffic_light_time_left = 0.0                # Time left until the traffic light changes
+
+
+    @rx.Subscriber(String, "/light_a/state")
+    def traffic_light_state_callback(self, msg):
+        """
+        Callback function for the traffic light state subscriber. It updates the
+        traffic light state based on the received message.
+        """
+        if msg.data == 'Rd':
+            self.traffic_light_state = 0
+        elif msg.data == 'YG':
+            self.traffic_light_state = 1
+        elif msg.data == 'Gr':
+            self.traffic_light_state = 2
+        elif msg.data == 'YR':
+            self.traffic_light_state = 3
+
+        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state}")
+
+    @rx.Subscriber(Float32, "/light_a/time_left")
+    def traffic_light_time_left_callback(self, msg):
+        """
+        Callback function for the traffic light time left subscriber. It updates the
+        time left until the traffic light changes based on the received message.
+        """
+        self.traffic_light_time_left = msg.data
+        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left}")
+
     def loop(self):
         """
         Main loop of the Pure Pursuit controller. It retrieves the current state
@@ -167,6 +205,12 @@ class static_path_follower(rx.Node):
             steering, velocity = self.controller.compute_control(state)
             # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
 
+            # Crazy test: Giving 1.2 velocity to robot with all non-Red light states, and 0.0 velocity with Red light state
+            if self.traffic_light_state == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos) < 0.8 and x < self.traffic_light_pos[0]:  # Red light, near the traffic light, and approaching it instead of moving away
+                velocity = 0.0
+            else:
+                velocity = 1.2
+
             if self.obstacle_avoidance(x, y, threshold = 0.3):
                 velocity = 0.0
                 self.get_logger().warn("Obstacle detected! Stopping.")
@@ -175,7 +219,9 @@ class static_path_follower(rx.Node):
         # Parking behaviour
         else:
             # TODO: Parking behavior
-            self.parking(self.localizer.get_state())
+            # self.parking(self.localizer.get_state())
+            velocity = 0.0
+            steering = 0.0
 
         self.actuation.send_control(steering, velocity)
 
@@ -187,15 +233,16 @@ class static_path_follower(rx.Node):
         """
         self.curr += 1
         if self.curr == len(self._points):
+            self.curr = 0
             self.goal = self._points[0]
             self.controller.is_finished = False
-            self.get_logger().info("All goals finished, wrapping around to the first point.")
+            self.controller.is_all_goals_finished = True
             return
 
-        if self.curr > len(self._points):
-            self.controller.is_all_goals_finished = True
-            self.get_logger().info("Start parking behavior.")
-            return
+        # if self.curr > len(self._points):
+        #     self.controller.is_all_goals_finished = True
+        #     self.get_logger().info("Start parking behavior.")
+        #     return
             
         self.goal = self._points[self.curr]
         self.controller.is_finished = False
