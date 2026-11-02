@@ -216,7 +216,7 @@ class static_path_follower(rx.Node):
                 self.get_logger().warn("Obstacle detected! Stopping.")
 
         
-        # Parking behaviour
+        # Parking behaviour, not completed and not involved in the task
         else:
             # TODO: Parking behavior
             # self.parking(self.localizer.get_state())
