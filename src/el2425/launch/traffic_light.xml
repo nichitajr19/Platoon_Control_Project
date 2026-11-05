@@ -2,8 +2,8 @@
 <launch>
     <arg name="name_a"            default="light_a"/>
     <arg name="alpha_a"           default="1.0"/>
-    <arg name="pos_x_a"           default="1.731"/> 
-    <arg name="pos_y_a"           default="-1.179"/>
+    <arg name="pos_x_a"           default="1.97"/> 
+    <arg name="pos_y_a"           default="-0.83"/>
 
     <node name="$(var name_a)" pkg="el2425" exec="traffic_light.py" output="screen">
         <param name="alpha" value="$(var alpha_a)"/>
@@ -13,8 +13,8 @@
 
     <arg name="name_b"            default="light_b"/>
     <arg name="alpha_b"           default="1.0"/>
-    <arg name="pos_x_b"           default="8.0"/> 
-    <arg name="pos_y_b"           default="8.028"/>
+    <arg name="pos_x_b"           default="6.23"/> 
+    <arg name="pos_y_b"           default="5.43"/>
 
     <node name="$(var name_b)" pkg="el2425" exec="traffic_light.py" output="screen">
         <param name="alpha" value="$(var alpha_b)"/>
