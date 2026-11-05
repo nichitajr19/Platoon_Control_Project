@@ -6,15 +6,23 @@
 - [Yuhao] worked on IDM method mainly
     - implement a minimum-time method (not used in group solution)
     - implement IDM method
-- [Name #3] worked on ...
+- [Nichita] worked on the minimum-time speed planner and on shared test tools
+    - implemented a min_time speed planner: stop/go decision from the light state and time left, braking curve v = √(2a(d − margin)) with a rate limiter
+    - helped [Stefano] identify the real car with step tests: ≈ 0.55 s delay when braking, static gain ×1.3–1.56 (not constant); the simulator has no delay and gain ×0.79
+    - added actuation-delay compensation to the braking curve (v = √(2a(d − margin − v·t_lag))), switchable with the launch flag `delay_comp`
+    - real car: without compensation the car runs the red light; with t_lag = 0.3 s it stops (15 stops in 10 min) but right on the line, so t_lag = 0.6 s is the next test
+    - shared tools for the team: `acc_estimator` node (filtered acceleration), `eval_run.py` (lap time, ∫a² dt, stops, red-light crossings, stop distance) and the simulation test protocol (`team3_docs/sim_protocol.md`)
+    - prepared the plots and slides for the presentation
 - [Name #4] worked on ...
 
 ## Blockers
-
+- [Nichita] svea7 stopped localizing during the last tests (AMCL does not activate, also after a full power cycle), so the t_lag = 0.6 s test on the real car is not done yet
+- [Nichita] the simulator does not model the actuation delay and the real static gain, so results in simulation are too optimistic for braking
 - [Name #4] had trouble with Python
 
 ## Team Solutions
-
+- [Nichita] the TAs will check the hardware/localization on svea7; then repeat the real-car test with t_lag = 0.6 s
+- [Nichita] next: calibrate the static gain (map requested speed → command) and add the same delay and gain to the simulation tests
 - [Name #3] will help [Name #4] with Python
 - [Name #2] will allocate more time this week
 
