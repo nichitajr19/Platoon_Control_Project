@@ -1,5 +1,6 @@
 # Linux
 *~
+src/my_examples/analysis/bags/
 
 # Windows
 Thumbs.db
@@ -21,4 +22,6 @@ __pycache__/
 # mkdocs
 venv/
 site/
+
+
 
