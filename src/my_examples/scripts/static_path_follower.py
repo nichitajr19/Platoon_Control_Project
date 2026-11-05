@@ -3,88 +3,18 @@
 import numpy as np
 
 from svea_core.interfaces import LocalizationInterface
-from svea_core.controllers.pure_pursuit import PurePursuitController
+from my_examples.controllers.pure_pursuit import PurePursuitController
 from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
+from functools import partial
 from nav_msgs.msg import OccupancyGrid
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import String, Float32, Float64, Empty
 from rclpy.qos import QoSProfile, DurabilityPolicy
-
-
-def fillet_path(waypoints, radius, step=0.1):
-    """Create a dense closed path with rounded corners."""
-    points = np.asarray(waypoints, dtype=float)
-    if points.ndim != 2 or points.shape[1] != 2:
-        raise ValueError("Waypoints must be a sequence of 2D coordinates.")
-    if len(points) > 3 and np.allclose(points[0], points[-1]):
-        points = points[:-1]
-    if len(points) < 3:
-        raise ValueError("A closed path requires at least three 2D waypoints.")
-    if radius <= 0:
-        raise ValueError("The fillet radius must be positive.")
-    if np.any(np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1) == 0):
-        raise ValueError("Consecutive waypoints must be distinct.")
-
-    corners = []
-    for i in range(len(points)):
-        p0, p1, p2 = points[i - 1], points[i], points[(i + 1) % len(points)]
-        u1 = (p0 - p1) / np.linalg.norm(p0 - p1)
-        u2 = (p2 - p1) / np.linalg.norm(p2 - p1)
-        theta = np.arccos(np.clip(u1 @ u2, -1.0, 1.0))
-        if np.isclose(theta, 0.0) or np.isclose(theta, np.pi):
-            raise ValueError("Waypoints must form non-degenerate corners.")
-        distance = radius / np.tan(theta / 2)
-        bisector = (u1 + u2) / np.linalg.norm(u1 + u2)
-        center = p1 + bisector * radius / np.sin(theta / 2)
-        corners.append((p1 + u1 * distance, p1 + u2 * distance, center, distance))
-
-    for i in range(len(points)):
-        side_length = np.linalg.norm(points[(i + 1) % len(points)] - points[i])
-        if corners[i][3] + corners[(i + 1) % len(points)][3] > side_length:
-            raise ValueError(f"Fillet radius {radius} is too large for side {i}.")
-
-    path = []
-    for i, (start, end, center, _) in enumerate(corners):
-        start_angle = np.arctan2(*(start - center)[::-1])
-        end_angle = np.arctan2(*(end - center)[::-1])
-        angle_delta = (end_angle - start_angle + np.pi) % (2 * np.pi) - np.pi
-        count = max(2, int(abs(angle_delta) * radius / step))
-        angles = np.linspace(start_angle, start_angle + angle_delta, count)
-        path.extend(
-            center + radius * np.stack((np.cos(angles), np.sin(angles)), axis=1)
-        )
-
-        next_start = corners[(i + 1) % len(points)][0]
-        count = max(2, int(np.linalg.norm(next_start - end) / step))
-        path.extend(np.linspace(end, next_start, count))
-    return np.asarray(path)
-
-
-def cross_track_error(path, x, y):
-    """Return signed distance from a point to a closed polyline."""
-    distances = np.hypot(path[:, 0] - x, path[:, 1] - y)
-    nearest = int(np.argmin(distances))
-    best = None
-    for start, end in (
-        (path[nearest - 1], path[nearest]),
-        (path[nearest], path[(nearest + 1) % len(path)]),
-    ):
-        segment = end - start
-        fraction = np.clip(
-            ((x - start[0]) * segment[0] + (y - start[1]) * segment[1])
-            / max(segment @ segment, 1e-12),
-            0.0,
-            1.0,
-        )
-        projection = start + fraction * segment
-        distance = np.hypot(x - projection[0], y - projection[1])
-        side = segment[0] * (y - start[1]) - segment[1] * (x - start[0])
-        if best is None or distance < best[0]:
-            best = (distance, 1.0 if side >= 0 else -1.0)
-    return best[0] * best[1]
+from my_examples.path_utils import fillet_path, cross_track_error, distance_along_path
+from my_examples.controllers.speed_planner import SpeedPlanner
 
 
 
@@ -139,7 +69,16 @@ class static_path_follower(rx.Node):
     fillet_radius = rx.Parameter(0.8)
     real_ld = rx.Parameter(False)
     wait_for_go = rx.Parameter(False)
+    speed_mode = rx.Parameter('constant')   # 'constant' | 'min_time' | 'min_energy'
     is_sim = rx.Parameter(True)
+    light_names = rx.Parameter(['light_a', 'light_b'])   # traffic light nodes: topics /<name>/state and /<name>/time_left
+    light_pos = rx.Parameter([0.0, 0.0, 0.0, 0.0])        # stop lines as [x1, y1, x2, y2, ...], same order as light_names
+    v_max = rx.Parameter(1.2)         # [m/s] speed limit
+    a_acc = rx.Parameter(1.0)         # [m/s^2] maximum acceleration allowed to the planner
+    a_dec = rx.Parameter(1.0)         # [m/s^2] design deceleration used to brake
+    stop_margin = rx.Parameter(0.5)   # [m] distance to keep before the stop line
+
+
     
     # Interfaces
     
@@ -148,6 +87,13 @@ class static_path_follower(rx.Node):
     
     goal_marker = ShowMarker() # for goal visualization
     path = ShowPath() # for path visualization
+
+    def on_light_state(self, i, msg):
+        self.light_states[i] = msg.data               # 'Rd', 'YG', 'Gr', 'YR'
+
+    def on_light_time(self, i, msg):
+        if msg.data > 0:                              # discard the stale sample sent at each transition
+            self.light_times[i] = msg.data
 
     obstacle_list = []
 
@@ -191,7 +137,6 @@ class static_path_follower(rx.Node):
         self.get_logger().info(f"Extracted {len(self.obstacle_list)} obstacle points.")
 
 
-
     def on_startup(self):
         """
         Initialize the Pure Pursuit controller and set up the path and goal.
@@ -210,9 +155,31 @@ class static_path_follower(rx.Node):
 
         self.controller = PurePursuitController()
         self.controller.target_velocity = self.target_velocity
-        self.controller.termination_distance = 0.8 # default value is 0.5
+        self.controller.termination_distance = 0.5      # quello di svea_core
         self.controller.real_ld = self.real_ld
         self.controller.is_looping = True
+
+        assert self.speed_mode in ('constant', 'min_time', 'min_energy'), \
+            f"speed_mode sconosciuto: {self.speed_mode}"
+        self.get_logger().info(f"speed_mode = {self.speed_mode}")
+
+        self.light_xy = np.array(self.light_pos).reshape(-1, 2)    # one row [x, y] per light
+        assert len(self.light_xy) == len(self.light_names), \
+            "light_pos needs two values (x, y) for each entry of light_names"
+        n = len(self.light_names)
+        self.light_states = [None] * n                # None = nothing received yet
+        self.light_times = [0.0] * n
+        for i, name in enumerate(self.light_names):
+            # partial(f, i) fixes the first argument, so the callback receives (i, msg)
+            self.create_subscription(String, f'/{name}/state', partial(self.on_light_state, i), 10)
+            self.create_subscription(Float32, f'/{name}/time_left', partial(self.on_light_time, i), 10)
+
+        self.planner = SpeedPlanner(v_max=self.v_max, a_acc=self.a_acc, a_dec=self.a_dec,
+                                    margin=self.stop_margin, dt=self.DELTA_TIME)
+        # the controller saturated the speed command at 1.0 m/s; raise it to the speed limit
+        self.controller.max_velocity = self.v_max
+        # never command a negative speed (reverse) while braking to a stop
+        self.controller.min_velocity = 0.0
         self.controller.traj_x = self.ref_path[:, 0].tolist()
         self.controller.traj_y = self.ref_path[:, 1].tolist()
 
@@ -230,6 +197,8 @@ class static_path_follower(rx.Node):
             self.path.publish_path(self.controller.traj_x,
                                    self.controller.traj_y)
             self.ref_pub.publish(self.make_path_msg(self.ref_path))
+            self.get_logger().info(f"lights={self.light_states} time_left={[round(t, 1) for t in self.light_times]} "
+                                   f"target_v={self.controller.target_velocity:.2f}")
         self.create_timer(1, logger)
 
         if "obstacle_list" not in self.__dict__:
@@ -318,8 +287,17 @@ class static_path_follower(rx.Node):
             return
 
         state = self.localizer.get_state()
-        x, y, _, _ = state
-        steering, _ = self.controller.compute_control(state)
+        x, y, _, vel = state
+
+        if self.speed_mode == 'min_time':
+            # meters to travel along the path to reach each stop line
+            ds = [distance_along_path(self.ref_path, x, y, sx, sy) for sx, sy in self.light_xy]
+            self.controller.target_velocity = self.planner.target(
+                vel, list(zip(ds, self.light_states, self.light_times)))
+        else:
+            self.controller.target_velocity = self.target_velocity
+
+        steering, velocity = self.controller.compute_control(state)
 
         if self.traffic_light_state_a == 0 and np.linalg.norm(
             np.array([x, y]) - self.traffic_light_pos_a
@@ -335,7 +313,6 @@ class static_path_follower(rx.Node):
         if self.obstacle_avoidance(x, y, threshold=0.3):
             velocity = 0.0
             self.get_logger().warn("Obstacle detected! Stopping.")
-
         self.actuation.send_control(steering, velocity)
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
