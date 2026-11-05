@@ -51,6 +51,18 @@ def cross_track_error(path, x, y):
             best = (dist, 1.0 if side >= 0 else -1.0)
     return best[0] * best[1]
 
+
+def distance_along_path(path, x, y, stop_x, stop_y):
+    """Metri da percorrere lungo la polilinea chiusa `path`, in avanti, dalla
+    posizione (x, y) al punto del percorso più vicino a (stop_x, stop_y)."""
+    seg = np.hypot(*np.diff(path, axis=0, append=path[:1]).T)   # lunghezza di ogni segmento (anche quello che chiude il giro)
+    s = np.concatenate(([0.0], np.cumsum(seg)))[:-1]            # metri dall'inizio del giro, per ogni punto
+    total = seg.sum()                                           # lunghezza del giro
+    i = int(np.argmin(np.hypot(path[:, 0] - x, path[:, 1] - y)))
+    j = int(np.argmin(np.hypot(path[:, 0] - stop_x, path[:, 1] - stop_y)))
+    return (s[j] - s[i]) % total
+
+
 if __name__ == '__main__':
     wp = [[-2.3, -7.1], [10.5, 11.7], [5.7, 15.0], [-7.3, -4.3]]
     path = fillet_path(wp, 1.5)

@@ -4,6 +4,10 @@ from better_launch import BetterLaunch, launch_this
 MAP_NAME = "floor2"
 POINTS: list = [-2.3, -7.1, 10.5, 11.7, 5.7, 15.0, -7.3, -4.3]
 
+# TEST positions: 1/3 and 2/3 of the right side of the path. Replace with the real ones.
+LIGHT_NAMES: list = ['light_a', 'light_b']
+LIGHT_POS: list = [1.97, -0.83, 6.23, 5.43]     # [x_a, y_a, x_b, y_b]
+
 @launch_this
 def main(
     is_sim: bool = True,
@@ -15,6 +19,8 @@ def main(
     real_ld: bool = False,
     wait_for_go: bool = False,
     ab_test: bool = False,
+    speed_mode: str = "constant",
+    lights: bool = True,
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -22,6 +28,7 @@ def main(
     real_ld = str(real_ld).lower() in ("true", "1", "yes")
     wait_for_go = str(wait_for_go).lower() in ("true", "1", "yes")
     ab_test = str(ab_test).lower() in ("true", "1", "yes")
+    lights = str(lights).lower() in ("true", "1", "yes")
     
     bl = BetterLaunch()
 
@@ -45,7 +52,15 @@ def main(
                             'is_sim': is_sim,
                             'target_velocity': target_velocity,
                             'real_ld': real_ld,
+                            'speed_mode': speed_mode,
+                            'light_pos': LIGHT_POS,
+                            'light_names': LIGHT_NAMES,
                             'wait_for_go': wait_for_go})
+            
+            bl.node("my_examples", "acc_estimator.py",
+                    name="acc_estimator",
+                    params={'cutoff_hz': 1.0})
+
 
     if is_sim:
         # Start one Svea, or two in case of A/B test
@@ -87,7 +102,24 @@ def main(
                             "target_velocity": target_velocity,
                             "localization/base_frame": f"{name}/base_link",
                             "real_ld": real_ld,
+                            "speed_mode": speed_mode,
+                            "light_pos": LIGHT_POS,
+                            'light_names': LIGHT_NAMES,
                             "wait_for_go": wait_for_go,
                         })
+
+                bl.node("my_examples", "acc_estimator.py",
+                        name="acc_estimator",
+                        params={'cutoff_hz': 1.0})
+
+    # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
+    if lights:
+        for i, light_name in enumerate(LIGHT_NAMES):
+            bl.include("el2425", "traffic_light.xml",
+                       name=light_name,
+                       pos_x=LIGHT_POS[2 * i],
+                       pos_y=LIGHT_POS[2 * i + 1])
+
+
     if use_foxglove:
         bl.include("foxglove_bridge", "foxglove_bridge_launch.xml")

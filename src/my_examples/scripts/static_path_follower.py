@@ -8,11 +8,15 @@ from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
 import math
-from std_msgs.msg import Float64, Empty
+from functools import partial
+from std_msgs.msg import Float64, Empty, String, Float32
 
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped
-from my_examples.path_utils import fillet_path, cross_track_error
+
+from my_examples.path_utils import fillet_path, cross_track_error, distance_along_path
+from my_examples.controllers.speed_planner import SpeedPlanner
+
 
 
 class static_path_follower(rx.Node):
@@ -60,7 +64,16 @@ class static_path_follower(rx.Node):
     fillet_radius = rx.Parameter(1.5)
     real_ld = rx.Parameter(False)
     wait_for_go = rx.Parameter(False)
+    speed_mode = rx.Parameter('constant')   # 'constant' | 'min_time' | 'min_energy'
     is_sim = rx.Parameter(True)
+    light_names = rx.Parameter(['light_a', 'light_b'])   # traffic light nodes: topics /<name>/state and /<name>/time_left
+    light_pos = rx.Parameter([0.0, 0.0, 0.0, 0.0])        # stop lines as [x1, y1, x2, y2, ...], same order as light_names
+    v_max = rx.Parameter(1.2)         # [m/s] speed limit
+    a_acc = rx.Parameter(1.0)         # [m/s^2] maximum acceleration allowed to the planner
+    a_dec = rx.Parameter(1.0)         # [m/s^2] design deceleration used to brake
+    stop_margin = rx.Parameter(0.5)   # [m] distance to keep before the stop line
+
+
     
     # Interfaces
     
@@ -69,6 +82,14 @@ class static_path_follower(rx.Node):
     
     goal_marker = ShowMarker() # for goal visualization
     path = ShowPath() # for path visualization
+
+    def on_light_state(self, i, msg):
+        self.light_states[i] = msg.data               # 'Rd', 'YG', 'Gr', 'YR'
+
+    def on_light_time(self, i, msg):
+        if msg.data > 0:                              # discard the stale sample sent at each transition
+            self.light_times[i] = msg.data
+
 
     def on_startup(self):
         """
@@ -91,6 +112,30 @@ class static_path_follower(rx.Node):
         self.controller.real_ld = self.real_ld
         self.controller.target_velocity = self.target_velocity
         self.controller.termination_distance = 0.5      # quello di svea_core
+
+        assert self.speed_mode in ('constant', 'min_time', 'min_energy'), \
+            f"speed_mode sconosciuto: {self.speed_mode}"
+        self.get_logger().info(f"speed_mode = {self.speed_mode}")
+
+        self.light_xy = np.array(self.light_pos).reshape(-1, 2)    # one row [x, y] per light
+        assert len(self.light_xy) == len(self.light_names), \
+            "light_pos needs two values (x, y) for each entry of light_names"
+        n = len(self.light_names)
+        self.light_states = [None] * n                # None = nothing received yet
+        self.light_times = [0.0] * n
+        for i, name in enumerate(self.light_names):
+            # partial(f, i) fixes the first argument, so the callback receives (i, msg)
+            self.create_subscription(String, f'/{name}/state', partial(self.on_light_state, i), 10)
+            self.create_subscription(Float32, f'/{name}/time_left', partial(self.on_light_time, i), 10)
+
+        self.planner = SpeedPlanner(v_max=self.v_max, a_acc=self.a_acc, a_dec=self.a_dec,
+                                    margin=self.stop_margin, dt=self.DELTA_TIME)
+        # the controller saturated the speed command at 1.0 m/s; raise it to the speed limit
+        self.controller.max_velocity = self.v_max
+        # never command a negative speed (reverse) while braking to a stop
+        self.controller.min_velocity = 0.0
+
+
 
         state = self.localizer.get_state()
         x, y, yaw, vel = state
@@ -119,6 +164,9 @@ class static_path_follower(rx.Node):
                                    self.controller.traj_y)
             
             self.ref_pub.publish(self.make_path_msg(self.ref_path))
+            self.get_logger().info(f"lights={self.light_states} time_left={[round(t, 1) for t in self.light_times]} "
+                                   f"target_v={self.controller.target_velocity:.2f}")
+
         
         self.create_timer(1, logger)
 
@@ -140,6 +188,13 @@ class static_path_follower(rx.Node):
 
         state = self.localizer.get_state()
         x, y, yaw, vel = state
+
+        if self.speed_mode == 'min_time':
+            # meters to travel along the path to reach each stop line
+            ds = [distance_along_path(self.ref_path, x, y, sx, sy) for sx, sy in self.light_xy]
+            self.controller.target_velocity = self.planner.target(
+                vel, list(zip(ds, self.light_states, self.light_times)))
+
 
         steering, velocity = self.controller.compute_control(state)
         # self.get_logger().info(f"Steering: {steering}, Velocity: {velocity}")
