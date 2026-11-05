@@ -9,6 +9,11 @@ from std_msgs.msg import String, Float32
 from svea_core import rosonic as rx
 from svea_core.interfaces import ShowMarker
 
+"""
+The Expression of the first edge is y = 18.8/12.8 * (x + 2.3) - 7.1
+Then, move the first traffic light from (0, 0) to (1.731, -1.179), that the light will be on the edge
+"""
+
 class traffic_light(rx.Node):
 
     ## Constants
