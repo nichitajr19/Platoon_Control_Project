@@ -1,16 +1,17 @@
-# Week 0 (Template)
+# Week 2
 
 ## Updates (Required for each member)
 
 - [Name #1] worked on ...
-- [Name #2] worked on ...
+- [Yuhao] worked on IDM method mainly
+    - implement a minimum-time method (not used in group solution)
+    - implement IDM method
 - [Name #3] worked on ...
 - [Name #4] worked on ...
 
 ## Blockers
 
 - [Name #4] had trouble with Python
-- [Name #2] did not have much time this week
 
 ## Team Solutions
 
