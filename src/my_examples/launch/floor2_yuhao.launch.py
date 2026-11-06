@@ -4,6 +4,10 @@ from better_launch import BetterLaunch, launch_this
 MAP_NAME = "floor2"
 POINTS: list = [-2.3, -7.1, 10.5, 11.7, 5.7, 15.0, -7.3, -4.3]
 
+# TEST positions: 1/3 and 2/3 of the right side of the path. Replace with the real ones.
+LIGHT_NAMES: list = ['light_a', 'light_b']
+LIGHT_POS: list = [1.97, -0.83, 6.23, 5.43]     # [x_a, y_a, x_b, y_b]
+
 @launch_this
 def main(
     is_sim: bool = True,
@@ -16,6 +20,7 @@ def main(
     real_ld: bool = False,
     wait_for_go: bool = False,
     strategy: str = "IDM",
+    lights: bool = True,
 ):
     bl = BetterLaunch()
 
@@ -81,7 +86,22 @@ def main(
                             "real_ld": real_ld,
                             "wait_for_go": wait_for_go,
                             "strategy": strategy,
+                            "light_pos": LIGHT_POS,
+                            "light_names": LIGHT_NAMES,
                             "localization/base_frame": f"{name}/base_link",
                         })
+                
+                bl.node("my_examples", "acc_estimator.py",
+                        name="acc_estimator",
+                        params={'cutoff_hz': 1.0})
+    
+    if lights:
+        for i, light_name in enumerate(LIGHT_NAMES):
+            with bl.group(light_name):
+                bl.include("el2425", "traffic_light.xml",
+                           name=light_name,
+                           pos_x=LIGHT_POS[2*i],
+                           pos_y=LIGHT_POS[2*i+1],
+                           alpha=1.0)
     if use_foxglove:
         bl.include("foxglove_bridge", "foxglove_bridge_launch.xml")

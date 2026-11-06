@@ -142,7 +142,9 @@ class static_path_follower(rx.Node):
     wait_for_go = rx.Parameter(False)
     is_sim = rx.Parameter(True)
     strategy = rx.Parameter("minimum_time")
-    
+    light_names = rx.Parameter(['light_a', 'light_b'])
+    light_pos = rx.Parameter([1.97, -0.83, 6.23, 5.43])
+
     # Interfaces
     
     actuation = ActuationInterface()
@@ -238,8 +240,8 @@ class static_path_follower(rx.Node):
             self.obstacle_list = []
 
         # Acquire the position of the traffic light, for now it is pre-defined
-        self.traffic_light_pos_a = np.array([1.731, -1.179])  # Position of the traffic light
-        self.traffic_light_pos_b = np.array([8.0, 8.028])  # Position of the second traffic light
+        self.traffic_light_pos_a = np.array(self.light_pos[0:2])  # Position of the traffic light
+        self.traffic_light_pos_b = np.array(self.light_pos[2:4])  # Position of the second traffic light
 
         # Initialize traffic light state and time left
         self.traffic_light_state_a = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
@@ -263,14 +265,12 @@ class static_path_follower(rx.Node):
         Callback function for the traffic light state subscriber. It updates the
         traffic light state based on the received message.
         """
-        if msg.data == 'Rd':
+        if msg.data == 'Rd' or msg.data == 'YG':
             self.traffic_light_state_a = 0
-        elif msg.data == 'YG':
-            self.traffic_light_state_a = 1
         elif msg.data == 'Gr':
-            self.traffic_light_state_a = 2
+            self.traffic_light_state_a = 1
         elif msg.data == 'YR':
-            self.traffic_light_state_a = 3
+            self.traffic_light_state_a = 2
 
         self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_a}")
 
@@ -289,14 +289,12 @@ class static_path_follower(rx.Node):
         Callback function for the traffic light state subscriber. It updates the
         traffic light state based on the received message.
         """
-        if msg.data == 'Rd':
+        if msg.data == 'Rd' or msg.data == 'YG':
             self.traffic_light_state_b = 0
-        elif msg.data == 'YG':
-            self.traffic_light_state_b = 1
         elif msg.data == 'Gr':
-            self.traffic_light_state_b = 2
+            self.traffic_light_state_b = 1
         elif msg.data == 'YR':
-            self.traffic_light_state_b = 3
+            self.traffic_light_state_b = 0
 
         # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_b}")
 
@@ -349,14 +347,15 @@ class static_path_follower(rx.Node):
         elif strategy == "IDM":
             # TODO: All parameters except target_velocity can be tweaked for better performance
             """
+            IDM (Intelligent Driver Model) is a car-following model that describes how a driver adjusts their speed based on the distance and speed of the vehicle in front of them.
             Red light mechanism: If the traffic light is red and the vehicle is within 2 meters of the traffic light, 
             the vehicle will decelerate to a stop before the traffic light. The deceleration is calculated using the IDM model, 
             which takes into account the current velocity, desired velocity, safe distance, reaction time, and comfortable deceleration.
             """
-            acceleration = 0.5      
+            acceleration = 1.0      
             desired_velocity = self.target_velocity
             safe_distance = 0.5  # Minimum safe distance to the traffic light
-            working_distance = 2.0  # Distance within which the vehicle starts to decelerate for the traffic light
+            working_distance = 4.0  # Distance within which the vehicle starts to decelerate for the traffic light
             reaction_time = 1.0  # Time to react to the traffic light
             b = 2.0  # Comfortable deceleration 
 
