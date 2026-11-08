@@ -117,11 +117,14 @@ def main():
     passes = [tm for tm in crossings_of(P, s, total, s_car, t, *START_XY) if tm > t0 + 5.0]
     marks = [t0] + passes
     n_laps = min(args.laps, len(marks) - 1)
-    if n_laps < 1:
-        print("no complete lap in this bag")
-        return
-    lap_times = np.diff(marks[:n_laps + 1])
-    t1 = marks[n_laps]                                        # end of the analysed window
+    if n_laps < 1:                                            # e.g. real car runs: analyse the whole recording
+        print("no complete lap in this bag: analysing the whole recording")
+        n_laps = 0
+        lap_times = np.array([])
+        t1 = t[-1]
+    else:
+        lap_times = np.diff(marks[:n_laps + 1])
+        t1 = marks[n_laps]                                    # end of the analysed window
 
     # ---- metrics on the window [t0, t1] ----
     wa = (ta >= t0) & (ta <= t1)
@@ -129,12 +132,24 @@ def main():
     max_a = np.abs(aa[wa]).max()
 
     stops, was_moving = 0, False                              # speed > 0.3 and later < 0.05
-    for vi in va[wa]:
+    stop_times = []
+    for ti, vi in zip(ta[wa], va[wa]):
         if vi > 0.3:
             was_moving = True
         elif vi < 0.05 and was_moving:
             stops += 1
+            stop_times.append(ti)
             was_moving = False
+
+    # ---- stop distance: distance to the nearest stop line when the car stops (> 0: before the line) ----
+    light_s = {name: s[np.argmin(np.hypot(P[:, 0] - lx, P[:, 1] - ly))] for name, (lx, ly) in LIGHTS.items()}
+    stop_dist = []
+    for ts in stop_times:
+        s_c = s_car[min(np.searchsorted(t, ts), len(t) - 1)]
+        dist = {name: -((s_c - sl + total / 2) % total - total / 2) for name, sl in light_s.items()}
+        name = min(dist, key=lambda n: abs(dist[n]))
+        if abs(dist[name]) <= 3.0:                            # ignore stops far from any light
+            stop_dist.append((ts, name, dist[name]))
 
     crossings = []
     for name, (lx, ly) in LIGHTS.items():
@@ -145,13 +160,21 @@ def main():
     violations = [c for c in crossings if c[2] in ('Rd', 'YG')]
 
     print(f"complete laps in bag: {len(marks) - 1}   analysed: {n_laps}   path length: {total:.1f} m")
-    print("lap times [s]: " + "  ".join(f"{lt:.1f}" for lt in lap_times)
-          + f"   mean {lap_times.mean():.1f} +- {lap_times.std():.1f}")
-    print(f"int(a^2) dt: {int_a2:.2f} total, {int_a2 / n_laps:.2f} per lap   "
+    if n_laps:
+        print("lap times [s]: " + "  ".join(f"{lt:.1f}" for lt in lap_times)
+              + f"   mean {lap_times.mean():.1f} +- {lap_times.std():.1f}")
+    per_lap = f", {int_a2 / n_laps:.2f} per lap" if n_laps else f" over {t1 - t0:.0f} s"
+    print(f"int(a^2) dt: {int_a2:.2f} total{per_lap}   "
           f"max|a|: {max_a:.2f} m/s^2   stops: {stops}")
     print(f"stop line crossings: {len(crossings)}   on red/YG: {len(violations)}")
     for tc, name, st in violations:
         print(f"   VIOLATION t={tc - t0:6.1f} s  {name}  state={st}")
+    if stop_dist:
+        dd = np.array([d for _, _, d in stop_dist])
+        print(f"stop distance to line [m]: mean {dd.mean():.2f} +- {dd.std():.2f}   "
+              f"min {dd.min():.2f}   max {dd.max():.2f}   ({len(dd)} stops, > 0 = before the line)")
+        for ts, name, d in stop_dist:
+            print(f"   t={ts - t0:6.1f} s  {name}  {d:+.2f} m")
     if cmd.size == 0:
         print("note: no speed command in the bag (topic manual_control/send missing)")
 
