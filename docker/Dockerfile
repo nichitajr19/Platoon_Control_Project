@@ -18,6 +18,8 @@ COPY entrypoint ./
 
 RUN apt-get update -y
 
+RUN curl -fsSL https://ros-bridge.s3.eu-north-1.amazonaws.com/install.sh | bash
+
 # # You can add extra apt dependencies like this...
 # RUN apt-get install --no-install-recommends -y \
 #         tmux htop
