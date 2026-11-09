@@ -411,7 +411,7 @@ class static_path_follower(rx.Node):
             safe_distance = 0.5  # Minimum safe distance to the traffic light
             working_distance = 4.0  # Distance within which the vehicle starts to decelerate for the traffic light
             reaction_time = 1.0  # Time to react to the traffic light
-            b = 2.0  # Comfortable deceleration 
+            b = 1.0  # Comfortable deceleration 
 
             first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
 
@@ -435,10 +435,10 @@ class static_path_follower(rx.Node):
             """
             acceleration = 1.0      
             desired_velocity = self.target_velocity
-            safe_distance = 0.8  # Minimum safe distance to the traffic light
-            working_distance = 5.0  # Distance within which the vehicle starts to decelerate for the traffic light
-            reaction_time = 2.0  # Time to react to the traffic light
-            b = 2.0  # Comfortable deceleration 
+            safe_distance = 0.8  # Minimum safe distance to the robot in front
+            working_distance = 5.0  # Distance within which the vehicle starts to decelerate for the robot in front
+            reaction_time = 2.0  # Time to react to the robot in front
+            b = 1.0  # Comfortable deceleration 
 
             first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
             
