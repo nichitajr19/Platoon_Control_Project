@@ -50,8 +50,26 @@ def main(
                             'strategy': strategy,
                             'light_pos': LIGHT_POS,
                             'light_names': LIGHT_NAMES,
-                            'wait_for_go': wait_for_go,
                             'follow_mode': True})
+        
+        # Added a fake car for real-world testing
+        with bl.group("svea_b"):
+
+                    bl.node("my_examples", "static_path_follower_yuhao.py",
+                            name="static_path_follower_b",
+                            params={
+                                "points": POINTS,
+                                "is_sim": True,
+                                "target_velocity": target_velocity,
+                                "fillet_radius": fillet_radius,
+                                "real_ld": real_ld,
+                                "wait_for_go": wait_for_go,
+                                "strategy": "minimum_time",
+                                "light_pos": LIGHT_POS,
+                                "light_names": LIGHT_NAMES,
+                                "localization/base_frame": f"svea_b/base_link",
+                                "follow_mode": False,  # SVEA_b will follow the path defined by points
+                            })
 
     if is_sim:
         # Start two SVEAs (svea_a and svea_b) in simulation, each with its own static_path_follower node
@@ -62,9 +80,6 @@ def main(
         INITIAL_POSES = {
             "svea_b": (-0.048, -3.792, 0.973),
             "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
-            
-            
-            
         }
 
         bl.node("nav2_map_server", "map_server",
