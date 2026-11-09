@@ -7,7 +7,7 @@ from svea_core.controllers.pure_pursuit import PurePursuitController
 from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped, Twist
 from std_msgs.msg import String, Float32, Float64, Empty
@@ -257,6 +257,7 @@ class static_path_follower(rx.Node):
         if not self.follow_mode:
             self.pose_pub = self.create_publisher(PoseStamped, 'pose', 10)
             self.vel_pub = self.create_publisher(Twist, 'velocity', 10)
+            self.actual_vel = 0.0
         else:
             # Create a Subscriber for the pose of the robot in front
             self.robot_in_front_pos = None  # Initialize position of the robot in front
@@ -337,6 +338,14 @@ class static_path_follower(rx.Node):
         self.robot_in_front_vel = msg.linear.x
         # self.get_logger().info(f"Velocity of robot in front: {self.robot_in_front_vel}")
 
+    @rx.Subscriber(Odometry, "/svea_b/odometry/local")
+    def odometry_callback(self, msg):
+        """
+        Callback function for the odometry subscriber. It updates the actual velocity of the robot based on the received message.
+        """
+        self.actual_vel = msg.twist.twist.linear.x
+        # self.get_logger().info(f"Actual velocity of robot: {self.actual_vel}")
+
 
     def loop(self):
         """
@@ -385,7 +394,7 @@ class static_path_follower(rx.Node):
             self.pose_pub.publish(pose_msg)
 
             vel_msg = Twist()
-            vel_msg.linear.x = float(velocity)
+            vel_msg.linear.x = float(self.actual_vel)  # Use the actual velocity from odometry
             self.vel_pub.publish(vel_msg)
 
     def velocity_control(self, strategy, x, y, x_front, y_front, v_front):

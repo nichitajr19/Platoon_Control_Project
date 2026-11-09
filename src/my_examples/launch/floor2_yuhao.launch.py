@@ -61,7 +61,7 @@ def main(
 
         INITIAL_POSES = {
             "svea_b": (-0.048, -3.792, 0.973),
-            # "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
+            "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
             
             
             
