@@ -39,7 +39,7 @@ def main(
         # Default name is "self", so to add the static_path_follower node we need to namespace accordingly.
         with bl.group("self"):
         
-            bl.node("my_examples", "static_path_follower.py",
+            bl.node("my_examples", "static_path_follower_yuhao.py",
                     name="static_path_follower",
                     params={'points': POINTS, 
                             'is_sim': is_sim,
@@ -47,7 +47,11 @@ def main(
                             'fillet_radius': fillet_radius,
                             'real_ld': real_ld,
                             'wait_for_go': wait_for_go,
-                            'strategy': strategy})
+                            'strategy': strategy,
+                            'light_pos': LIGHT_POS,
+                            'light_names': LIGHT_NAMES,
+                            'wait_for_go': wait_for_go,
+                            'follow_mode': True})
 
     if is_sim:
         # Start two SVEAs (svea_a and svea_b) in simulation, each with its own static_path_follower node
@@ -57,7 +61,7 @@ def main(
 
         INITIAL_POSES = {
             "svea_b": (-0.048, -3.792, 0.973),
-            "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
+            # "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
             
             
             
