@@ -50,10 +50,13 @@ def main(
 
     if is_sim:
         # Start two SVEAs (svea_a and svea_b) in simulation, each with its own static_path_follower node
+        """
+        SVEA_a follows SVEA_b
+        """
 
         INITIAL_POSES = {
             "svea_a": (initial_pose_x, initial_pose_y, initial_pose_a),
-            # "svea_b": (0.0, 0.0, 0.0),
+            "svea_b": (-0.048, -3.792, 0.973),
         }
 
         bl.node("nav2_map_server", "map_server",
@@ -63,37 +66,70 @@ def main(
 
         for name, (init_x, init_y, init_a) in INITIAL_POSES.items():
             
-            bl.include("svea_core", "svea.launch.py",
-                       name=name,
-                       is_sim=is_sim,
-                       is_indoor=True,
-                       map_name=MAP_NAME,
-                       use_map=False,
-                       initial_pose_x=init_x,
-                       initial_pose_y=init_y,
-                       initial_pose_a=init_a)
+            if name == "svea_a":
+                bl.include("svea_core", "svea.launch.py",
+                        name=name,
+                        is_sim=is_sim,
+                        is_indoor=True,
+                        map_name=MAP_NAME,
+                        use_map=False,
+                        initial_pose_x=init_x,
+                        initial_pose_y=init_y,
+                        initial_pose_a=init_a)
 
-            # Add namespace to static_path_follower node so that it can be run for each SVEA independently
-            with bl.group(name):
+                # Add namespace to static_path_follower node so that it can be run for each SVEA independently
+                with bl.group(name):
 
-                bl.node("my_examples", "static_path_follower_yuhao.py",
-                        name="static_path_follower",
-                        params={
-                            "points": POINTS,
-                            "is_sim": is_sim,
-                            "target_velocity": target_velocity,
-                            "fillet_radius": fillet_radius,
-                            "real_ld": real_ld,
-                            "wait_for_go": wait_for_go,
-                            "strategy": strategy,
-                            "light_pos": LIGHT_POS,
-                            "light_names": LIGHT_NAMES,
-                            "localization/base_frame": f"{name}/base_link",
-                        })
+                    bl.node("my_examples", "static_path_follower_yuhao.py",
+                            name="static_path_follower_a",
+                            params={
+                                "points": POINTS,
+                                "is_sim": is_sim,
+                                "target_velocity": target_velocity,
+                                "fillet_radius": fillet_radius,
+                                "real_ld": real_ld,
+                                "wait_for_go": wait_for_go,
+                                "strategy": "IDM",
+                                "light_pos": LIGHT_POS,
+                                "light_names": LIGHT_NAMES,
+                                "localization/base_frame": f"{name}/base_link",
+                            })
+                    
+                    bl.node("my_examples", "acc_estimator.py",
+                            name="acc_estimator_a",
+                            params={'cutoff_hz': 1.0})
+            
+            if name == "svea_b":
+                bl.include("svea_core", "svea.launch.py",
+                        name=name,
+                        is_sim=is_sim,
+                        is_indoor=True,
+                        map_name=MAP_NAME,
+                        use_map=False,
+                        initial_pose_x=init_x,
+                        initial_pose_y=init_y,
+                        initial_pose_a=init_a)
                 
-                bl.node("my_examples", "acc_estimator.py",
-                        name="acc_estimator",
-                        params={'cutoff_hz': 1.0})
+                with bl.group(name):
+
+                    bl.node("my_examples", "static_path_follower_yuhao.py",
+                            name="static_path_follower_b",
+                            params={
+                                "points": POINTS,
+                                "is_sim": is_sim,
+                                "target_velocity": target_velocity,
+                                "fillet_radius": fillet_radius,
+                                "real_ld": real_ld,
+                                "wait_for_go": wait_for_go,
+                                "strategy": "min_time",
+                                "light_pos": LIGHT_POS,
+                                "light_names": LIGHT_NAMES,
+                                "localization/base_frame": f"{name}/base_link",
+                            })
+                    
+                    bl.node("my_examples", "acc_estimator.py",
+                            name="acc_estimator_b",
+                            params={'cutoff_hz': 1.0})
     
     if lights:
         for i, light_name in enumerate(LIGHT_NAMES):
