@@ -21,6 +21,7 @@ def main(
     wait_for_go: bool = False,
     strategy: str = "IDM",
     lights: bool = True,
+    follow_mode: bool = False
 ):
     bl = BetterLaunch()
 
@@ -93,6 +94,7 @@ def main(
                                 "light_pos": LIGHT_POS,
                                 "light_names": LIGHT_NAMES,
                                 "localization/base_frame": f"{name}/base_link",
+                                "follow_mode": True,  # SVEA_a will follow SVEA_b
                             })
                     
                     bl.node("my_examples", "acc_estimator.py",
@@ -121,10 +123,11 @@ def main(
                                 "fillet_radius": fillet_radius,
                                 "real_ld": real_ld,
                                 "wait_for_go": wait_for_go,
-                                "strategy": "min_time",
+                                "strategy": "minimum_time",
                                 "light_pos": LIGHT_POS,
                                 "light_names": LIGHT_NAMES,
                                 "localization/base_frame": f"{name}/base_link",
+                                "follow_mode": False,  # SVEA_b will follow the path defined by points
                             })
                     
                     bl.node("my_examples", "acc_estimator.py",

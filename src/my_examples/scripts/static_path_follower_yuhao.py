@@ -9,7 +9,7 @@ from svea_core import rosonic as rx
 
 from nav_msgs.msg import OccupancyGrid
 from nav_msgs.msg import Path
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, Twist
 from std_msgs.msg import String, Float32, Float64, Empty
 from rclpy.qos import QoSProfile, DurabilityPolicy
 
@@ -144,6 +144,7 @@ class static_path_follower(rx.Node):
     strategy = rx.Parameter("minimum_time")
     light_names = rx.Parameter(['light_a', 'light_b'])
     light_pos = rx.Parameter([1.97, -0.83, 6.23, 5.43])
+    follow_mode = rx.Parameter(False)   # If true, the robot will follow the other robot in front of it, otherwise it will follow the path defined by points.
 
     # Interfaces
     
@@ -252,7 +253,18 @@ class static_path_follower(rx.Node):
         # Records last velocity for IDM strategy
         self.last_velocity = 0.0
 
+        # Create a Publisher for odometry data
+        if not self.follow_mode:
+            self.pose_pub = self.create_publisher(PoseStamped, 'pose', 10)
+            self.vel_pub = self.create_publisher(Twist, 'velocity', 10)
+        else:
+            # Create a Subscriber for the pose of the robot in front
+            self.robot_in_front_pos = None  # Initialize position of the robot in front
+            self.robot_in_front_vel = 0.0                   # Initialize velocity of the robot in front
+
         self.create_timer(self.DELTA_TIME, self.loop)
+
+
 
     def on_go(self, _msg):
         self.started = True
@@ -272,7 +284,7 @@ class static_path_follower(rx.Node):
         elif msg.data == 'YR':
             self.traffic_light_state_a = 2
 
-        self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_a}")
+        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_a}")
 
     @rx.Subscriber(Float32, "/light_a/time_left")
     def traffic_light_time_left_callback_a(self, msg):
@@ -307,6 +319,25 @@ class static_path_follower(rx.Node):
         self.traffic_light_time_left_b = msg.data
         # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_b}")
 
+    @rx.Subscriber(PoseStamped, "/svea_b/pose")
+    def pose_callback(self, msg):
+        """
+        Callback function for the pose subscriber. It updates the position of the
+        robot in front based on the received message.
+        """
+        self.robot_in_front_pos = np.array([msg.pose.position.x, msg.pose.position.y])
+        # self.get_logger().info(f"Position of robot in front: {self.robot_in_front_pos}")
+
+    @rx.Subscriber(Twist, "/svea_b/velocity")
+    def velocity_callback(self, msg):
+        """
+        Callback function for the velocity subscriber. It updates the velocity of the
+        robot in front based on the received message.
+        """
+        self.robot_in_front_vel = msg.linear.x
+        # self.get_logger().info(f"Velocity of robot in front: {self.robot_in_front_vel}")
+
+
     def loop(self):
         """
         Main loop of the Pure Pursuit controller. It retrieves the current state
@@ -324,7 +355,18 @@ class static_path_follower(rx.Node):
         x, y, _, _ = state
         steering, _ = self.controller.compute_control(state)
 
-        velocity = self.velocity_control(self.strategy, x, y)
+        velocity_light = self.velocity_control(self.strategy, x, y, None, None, None)  # For now, we don't consider the robot in front for traffic light control
+
+        if self.follow_mode:
+            if self.robot_in_front_pos is None:
+                velocity_follow = self.target_velocity  # If no robot in front, just use the target velocity
+            else:
+                x_front, y_front = self.robot_in_front_pos
+                velocity_follow = self.velocity_control("follow", x, y, x_front, y_front, self.robot_in_front_vel) 
+        else:
+            velocity_follow = self.target_velocity
+        
+        velocity = min(velocity_light, velocity_follow)
 
         if self.obstacle_avoidance(x, y, threshold=0.3):
             velocity = 0.0
@@ -334,7 +376,19 @@ class static_path_follower(rx.Node):
         self.last_velocity = velocity
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
-    def velocity_control(self, strategy, x, y):
+        if not self.follow_mode:
+            pose_msg = PoseStamped()
+            pose_msg.header.frame_id = 'map'
+            pose_msg.header.stamp = self.get_clock().now().to_msg()
+            pose_msg.pose.position.x = float(x)
+            pose_msg.pose.position.y = float(y)
+            self.pose_pub.publish(pose_msg)
+
+            vel_msg = Twist()
+            vel_msg.linear.x = float(velocity)
+            self.vel_pub.publish(vel_msg)
+
+    def velocity_control(self, strategy, x, y, x_front, y_front, v_front):
         # Output the target velocity based on the selected strategy
         if strategy == "minimum_time":
             if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < 0.8 and x < self.traffic_light_pos_a[0]:
@@ -364,25 +418,44 @@ class static_path_follower(rx.Node):
             if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < working_distance and x < self.traffic_light_pos_a[0]:
                 distance_to_light = np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a)
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity ** 2) / (2 * np.sqrt(acceleration * b))
-
                 second_term_acceleration = -acceleration * (s_star / max(distance_to_light, 1e-6)) ** 2
-
-                velocity = self.last_velocity + (first_term_acceleration + second_term_acceleration) * self.DELTA_TIME
-                velocity = max(0.0, min(velocity, self.target_velocity))  
             elif self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < working_distance and x < self.traffic_light_pos_b[0]:
                 distance_to_light = np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b)
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity ** 2) / (2 * np.sqrt(acceleration * b))
-
                 second_term_acceleration = -acceleration * (s_star / max(distance_to_light, 1e-6)) ** 2
-
-                velocity = self.last_velocity + (first_term_acceleration + second_term_acceleration) * self.DELTA_TIME
-                velocity = max(0.0, min(velocity, self.target_velocity))
             else:
-                velocity = self.last_velocity + first_term_acceleration * self.DELTA_TIME
-                velocity = max(0.0, min(velocity, self.target_velocity))
+                second_term_acceleration = 0.0
+
+            velocity = self.last_velocity + (first_term_acceleration + second_term_acceleration) * self.DELTA_TIME
+            velocity = max(0.0, min(velocity, self.target_velocity))
+
+        elif strategy == "follow":
+            """
+            Uses IDM method to control the velocity of the robot based on the distance and velocity to the robot in front of it.
+            """
+            acceleration = 1.0      
+            desired_velocity = self.target_velocity
+            safe_distance = 0.8  # Minimum safe distance to the traffic light
+            working_distance = 5.0  # Distance within which the vehicle starts to decelerate for the traffic light
+            reaction_time = 2.0  # Time to react to the traffic light
+            b = 2.0  # Comfortable deceleration 
+
+            first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
+            
+            distance_to_robot = np.linalg.norm(np.array([x, y]) - np.array([x_front, y_front]))
+
+            if distance_to_robot < working_distance:
+                s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity * (self.last_velocity - v_front)) / (2 * np.sqrt(acceleration * b))
+
+                second_term_acceleration = -acceleration * (s_star / max(distance_to_robot, 1e-6)) ** 2
+            else:
+                second_term_acceleration = 0.0
+
+            velocity = self.last_velocity + min((first_term_acceleration + second_term_acceleration), acceleration) * self.DELTA_TIME
+            velocity = max(0.0, min(velocity, self.target_velocity))
             
         return velocity
-
+            
     def tracking_error(self, x, y):
         return cross_track_error(self.ref_path, x, y)
 
