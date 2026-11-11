@@ -111,7 +111,7 @@ def main(
                                 "target_velocity": target_velocity,
                                 "fillet_radius": fillet_radius,
                                 "real_ld": real_ld,
-                                "wait_for_go": wait_for_go,
+                                "wait_for_go": False,
                                 "strategy": "IDM",
                                 "light_pos": LIGHT_POS,
                                 "light_names": LIGHT_NAMES,
@@ -119,9 +119,22 @@ def main(
                                 "follow_mode": True,  # SVEA_a will follow SVEA_b
                             })
                     
-                    bl.node("my_examples", "acc_estimator_yuhao.py",
-                            name="acc_estimator_a",
-                            params={'cutoff_hz': 1.0})
+                    # bl.node("my_examples", "acc_estimator.py",
+                    #         name="acc_estimator_a",
+                    #         params={'cutoff_hz': 1.0})
+
+                    # bl.node("my_examples",
+                    #         "v2v_gate.py",
+                    #         name="v2v_gate_a", # used for SVEA_a to broadcast
+                    #         params={
+                    #         "in_topic": "/svea_a/odometry/local",
+                    #         "out_pose_topic": "/svea_a/leader/pose",
+                    #         "out_vel_topic": "/svea_a/leader/velocity",
+                    #         "in_acc_topic": "/svea_a/estimated_acc",
+                    #         "out_acc_topic": "/svea_a/leader/acc",
+                    #         "drop_duration": 3.0,
+                    #         "auto_drop_at": -1.0,})
+                    
             
             if name == "svea_b":
                 bl.include("svea_core", "svea.launch.py",
@@ -141,10 +154,10 @@ def main(
                             params={
                                 "points": POINTS,
                                 "is_sim": is_sim,
-                                "target_velocity": target_velocity,
+                                "target_velocity": 1.0,
                                 "fillet_radius": fillet_radius,
                                 "real_ld": real_ld,
-                                "wait_for_go": wait_for_go,
+                                "wait_for_go": False,
                                 "strategy": "minimum_time",
                                 "light_pos": LIGHT_POS,
                                 "light_names": LIGHT_NAMES,
@@ -152,9 +165,40 @@ def main(
                                 "follow_mode": False,  # SVEA_b will follow the path defined by points
                             })
                     
-                    bl.node("my_examples", "acc_estimator_yuhao.py",
+                    bl.node("my_examples", "acc_estimator.py",
                             name="acc_estimator_b",
                             params={'cutoff_hz': 1.0})
+
+                    bl.node("my_examples",
+                            "v2v_gate.py",
+                            name="v2v_gate", # used for SVEA_b for testing
+                            params={
+                                "in_topic": "/svea_b/odometry/local",
+                                "out_pose_topic": "/svea_b/leader/pose",
+                                "out_vel_topic": "/svea_b/leader/velocity",
+                                "in_acc_topic": "/svea_b/estimated_acc",
+                                "out_acc_topic": "/svea_b/leader/acc",
+                                "drop_duration": 5.0,
+                                "auto_drop_at": -1.0,}
+                            )
+            
+        bl.node("my_examples",
+                "v2v_link_monitor.py",
+                name="v2v_link_monitor",
+                params={
+                    "topic": "/svea_b/leader/pose",
+                    "timeout": 0.5,
+                    "recover_n": 3,
+                    "rate": 10.0,
+                    },
+                )
+
+        bl.node("my_examples",
+                "v2v_receiver.py",
+                name="v2v_receiver",
+                params={
+                    },
+                )
     
     if lights:
         for i, light_name in enumerate(LIGHT_NAMES):
