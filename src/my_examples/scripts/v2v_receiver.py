@@ -1,0 +1,136 @@
+#! /usr/bin/env python3
+"""V2V receiver (follower side): JSON state of a leader -> pose / velocity / acceleration topics.
+
+Reads the JSON payload agreed between the teams (std_msgs/String on /teamN/v2v/state_json):
+  {"vehicle_id": "svea4", "seq": 1234, "timestamp": 1794250347.512,
+   "position_x": 3.21, "position_y": -4.05, "yaw": 0.92, "velocity": 0.62, "acceleration": -0.15}
+and republishes it with the types the follower (IDM, v2v_link_monitor) already uses:
+  json_topic  -> out_pose_topic  geometry_msgs/PoseStamped  (frame_id from `frame_id`)
+              -> out_vel_topic   geometry_msgs/Twist        (linear.x = velocity)
+              -> out_acc_topic   std_msgs/Float32
+
+Invalid messages (not JSON, missing field, NaN/inf) are rejected and nothing is published,
+so the link monitor sees them as lost messages. Duplicated `seq` are dropped.
+
+`max_age`: drop messages whose timestamp is older than this [s] (compared with the local
+clock). Disabled by default (<= 0) because it is only reliable if the clocks of both cars
+are synchronised; the link monitor uses the local receive time instead.
+
+Plain rclpy: run with `python3 v2v_receiver.py`.
+"""
+import json
+import math
+import time
+
+import rclpy
+from rclpy.node import Node
+from geometry_msgs.msg import PoseStamped, Twist
+from std_msgs.msg import Float32, String
+
+REQUIRED = ('timestamp', 'position_x', 'position_y', 'yaw', 'velocity', 'acceleration')
+
+
+def parse_state(text):
+    """Return the state dict of a JSON string, or raise ValueError if it is not valid."""
+    try:
+        d = json.loads(text)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f'not valid JSON ({e})')
+    if not isinstance(d, dict):
+        raise ValueError('JSON is not an object')
+    for k in REQUIRED:
+        if k not in d:
+            raise ValueError(f'missing field "{k}"')
+        v = d[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f'field "{k}" is not a finite number')
+    return d
+
+
+class V2VReceiver(Node):
+
+    def __init__(self):
+        super().__init__('v2v_receiver')
+        self.declare_parameter('json_topic', '/team3/v2v/state_json')   # agreed with the other teams
+        self.declare_parameter('out_pose_topic', '/svea_b/leader/pose')                     # MUST BE THE SAME OF IDM
+        self.declare_parameter('out_vel_topic', '/svea_b/leader/velocity')                  # MUST BE THE SAME OF IDM
+        self.declare_parameter('out_acc_topic', '/svea_b/leader/acc')                       # MUST BE THE SAME OF IDM
+        self.declare_parameter('frame_id', 'map')                           # agreed with the other teams
+        self.declare_parameter('max_age', -1.0)    # [s]; <= 0 disables the age check
+
+        json_topic = self.get_parameter('json_topic').value
+        out_pose = self.get_parameter('out_pose_topic').value
+        out_vel = self.get_parameter('out_vel_topic').value
+        out_acc = self.get_parameter('out_acc_topic').value
+        self.frame_id = self.get_parameter('frame_id').value
+        self.max_age = float(self.get_parameter('max_age').value)
+
+        self.pose_pub = self.create_publisher(PoseStamped, out_pose, 10)
+        self.vel_pub = self.create_publisher(Twist, out_vel, 10)
+        self.acc_pub = self.create_publisher(Float32, out_acc, 10)
+        self.create_subscription(String, json_topic, self.on_json, 10)
+
+        self.last_vehicle = None
+        self.last_seq = None
+
+        self.get_logger().info(f'{json_topic} -> {out_pose}, {out_vel}, {out_acc}')
+
+    def on_json(self, msg):
+        try:
+            d = parse_state(msg.data)
+        except ValueError as e:
+            self.get_logger().warn(f'message rejected: {e}', throttle_duration_sec=2.0)
+            return
+
+        if self.max_age > 0.0 and time.time() - d['timestamp'] > self.max_age:
+            self.get_logger().warn('message too old, dropped', throttle_duration_sec=2.0)
+            return
+
+        # lost / duplicated packets (seq and vehicle_id are optional)
+        seq = d.get('seq')
+        if isinstance(seq, int) and not isinstance(seq, bool):
+            vehicle = d.get('vehicle_id')
+            if vehicle != self.last_vehicle:
+                self.last_vehicle, self.last_seq = vehicle, None
+            if self.last_seq is not None:
+                if seq == self.last_seq:
+                    return                                     # duplicate
+                if 1 < seq - self.last_seq < 100:
+                    self.get_logger().warn(
+                        f'{seq - self.last_seq - 1} message(s) lost', throttle_duration_sec=2.0)
+            self.last_seq = seq
+
+        ts = float(d['timestamp'])
+        sec = int(math.floor(ts))
+
+        pose = PoseStamped()
+        pose.header.stamp.sec = sec
+        pose.header.stamp.nanosec = int((ts - sec) * 1e9)
+        pose.header.frame_id = self.frame_id
+        pose.pose.position.x = float(d['position_x'])
+        pose.pose.position.y = float(d['position_y'])
+        pose.pose.orientation.z = math.sin(0.5 * float(d['yaw']))
+        pose.pose.orientation.w = math.cos(0.5 * float(d['yaw']))
+        self.pose_pub.publish(pose)
+
+        vel = Twist()
+        vel.linear.x = float(d['velocity'])
+        self.vel_pub.publish(vel)
+
+        self.acc_pub.publish(Float32(data=float(d['acceleration'])))
+
+
+def main():
+    rclpy.init()
+    node = V2VReceiver()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    if rclpy.ok():
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
