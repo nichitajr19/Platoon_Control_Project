@@ -1,4 +1,4 @@
-# V2V: leader-to-follower communication (Week 3)
+# V2V: leader-to-follower communication (EL2425, Team 3, Week 3)
 
 Three ROS 2 nodes in `my_examples/scripts/` that send the state of a leader vehicle to a
 follower (e.g. the IDM controller) and detect when the communication is lost.
@@ -12,6 +12,7 @@ original one): a `std_msgs/String` with a JSON, 10 Hz, one topic per team
 | `v2v_gate.py` | leader | Turns the leader's odometry (+ acceleration) into the JSON payload and publishes it. It can cut the stream on demand to simulate a loss of communication. |
 | `v2v_receiver.py` | follower | Validates the JSON of a leader and unpacks it into `pose`, `velocity` and `acc` topics. |
 | `v2v_link_monitor.py` | follower | Watches the pose topic and publishes `link_ok` (False when messages stop). |
+
 
 
 Simulation and real cars use the same chain. In simulation both cars are in the same ROS graph,
@@ -34,7 +35,7 @@ so the JSON topic needs no network.
 | `acceleration` | Acceleration [m/s^2], from `acc_estimator` (`estimated_acc`). `0.0` if not used. |
 | `vehicle_id`, `seq` | Optional. `seq` is used to detect lost or duplicated packets. |
 
-## Topics
+## Topics (default)
 
 | Topic | Type | Content |
 |---|---|---|
@@ -47,7 +48,7 @@ so the JSON topic needs no network.
 | `/v2v_link_monitor/stamp_delay` | `std_msgs/Float32` | Receive time minus pose `header.stamp`. Only meaningful if both clocks are synchronised (e.g. simulation). |
 | `/v2v_gate/dropping` | `std_msgs/Bool` | `True` while the gate is cutting the communication. |
 
-All names are ROS parameters, so no code change is needed to use other names.
+All names are ROS parameters (see below), so no code change is needed to use other names.
 The IDM only reads `pose`, `velocity`, `acc` and `link_ok`; it does not need to know about the JSON.
 
 ## How to run (simulation)
@@ -72,67 +73,30 @@ ros2 service call /v2v_gate/drop_comms std_srvs/srv/Trigger
 ```
 
 The gate stops sending for `drop_duration` seconds (default 3 s). For a scheduled cut, start the
-gate with `-p auto_drop_at:=<time>` (cut <time> seconds (ex. 20.0 s) after start).
+gate with `-p auto_drop_at:=20.0` (cut 20 s after start).
 
 
-## Parameters
+## Running on real cars
 
-### `v2v_gate.py`
+**Not tested yet**. The defaults of the nodes are the simulation ones (`svea_b`), so a
+few parameters must be changed. Nothing needs to be edited in the code: pass them with
+`--ros-args -p name:=value`. Items marked "to verify" are expectations, not checked on the car.
 
-| Parameter | Default | Description |
-|---|---|---|
-| `in_topic` | `/svea_b/odometry/local` | Leader odometry (`nav_msgs/Odometry`). |
-| `in_acc_topic` | `/svea_b/estimated_acc` | Leader acceleration. `''` = not used (acceleration is `0.0` in the JSON). |
-| `json_topic` | `/team3/v2v/state_json` | Output topic. |
-| `json_rate` | `10.0` | Publishing rate [Hz]. |
-| `vehicle_id` | `svea_b` | Written in the JSON. On the real car use the car name (e.g. `svea7`). |
-| `drop_duration` | `3.0` | Length of the simulated cut [s]. |
-| `auto_drop_at` | `-1.0` | If >= 0, cut automatically this many seconds after start. |
+### Commands
 
-Service: `/v2v_gate/drop_comms` (`std_srvs/srv/Trigger`).
+Every car has its own copy of the repository and its own container, so the nodes are started
+differently from the simulation (where everything runs in one container on the laptop).
 
-### `v2v_receiver.py`
-
-| Parameter | Default | Description |
-|---|---|---|
-| `json_topic` | `/team3/v2v/state_json` | JSON to read. To follow another team: `-p json_topic:=/team4/v2v/state_json`. |
-| `out_pose_topic` | `/svea_b/leader/pose` | Output pose. |
-| `out_vel_topic` | `/svea_b/leader/velocity` | Output velocity. |
-| `out_acc_topic` | `/svea_b/leader/acc` | Output acceleration. |
-| `frame_id` | `map` | Frame of the output pose. |
-| `max_age` | `-1.0` | Drop messages older than this [s] (compared with the local clock). Disabled by default, see notes. |
-
-Rejected messages (not JSON, missing field, `NaN`/non-numeric value) are not published, so the
-monitor sees them as lost. Messages with a repeated `seq` are dropped; lost `seq` are reported.
-
-### `v2v_link_monitor.py`
-
-| Parameter | Default | Description |
-|---|---|---|
-| `topic` | `/svea_b/leader/pose` | Topic to watch (`geometry_msgs/PoseStamped`). |
-| `timeout` | `0.5` | Seconds without messages before the link is declared lost. **Placeholder**, to be tuned from measured latency and jitter. |
-| `recover_n` | `3` | Consecutive messages needed to declare the link back (hysteresis). |
-| `rate` | `10.0` | Update rate of the monitor [Hz]. |
-
-## Notes and limitations
-
-- `link_ok` starts as `False` and becomes `True` only after `recover_n` messages have arrived.
-- The link is detected with the local receive time, not with the leader's timestamp, because the
-  clocks of two vehicles are not guaranteed to be synchronised. The `max_age` check of the
-  receiver (rule proposed by Team 4: drop messages older than 0.5 s) uses the sender's timestamp,
-  so it is only reliable with synchronised clocks and is disabled by default.
-- The gate does not increase `seq` while the communication is cut, so the receiver sees no gap
-  after a cut.
-- The acceleration is the filtered estimate of `acc_estimator` (1 Hz low-pass), so it lags the real
-  acceleration. It is optional: a follower must also work with pose and velocity only.
-- Suggested follower behaviour when `link_ok` is `False`: switch to the LiDAR measurement of the leader.
-- The monitor only watches the pose topic. This is enough as long as the receiver publishes pose,
-  velocity and acceleration together from the same JSON.
-
-## Status
-
-- Simulation: tested with `svea_a` (follower) and `svea_b` (leader).
-- Real cars: not tested yet. Sending the JSON between two vehicles needs the FleetMQ bridge
-  (`ros_fmq_bridge`), which is installed in the container but cannot reach a FleetMQ Node that
-  serves ROS data on the car. This is being clarified. The JSON topic of each team also has to be
-  declared in the FleetMQ data configs, and the topic names must match exactly.
+1. **Leader car:**
+   ```bash
+   python3 src/team3/src/my_examples/scripts/v2v_gate.py --ros-args \
+       -p in_topic:=/self/odometry/local -p in_acc_topic:=/self/estimated_acc \
+       -p vehicle_id:=svea7 -p json_topic:=/team3/v2v/state_json
+   ros2 run ros_fmq_bridge bridge_node --ros-args -p publishTopics:=/team3/v2v/state_json
+   ```
+2. **Follower car:**
+   ```bash
+   ros2 run ros_fmq_bridge bridge_node --ros-args -p subscribeTopics:=/team3/v2v/state_json
+   python3 src/team3/src/my_examples/scripts/v2v_receiver.py --ros-args -p json_topic:=/team3/v2v/state_json
+   python3 src/team3/src/my_examples/scripts/v2v_link_monitor.py
+   ```
