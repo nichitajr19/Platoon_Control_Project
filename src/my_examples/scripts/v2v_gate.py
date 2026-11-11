@@ -2,8 +2,9 @@
 """V2V transmitter (leader side) with a switch to cut the communication.
 
 Relays the leader's state to fixed V2V topics:
-  in_topic      (nav_msgs/Odometry)  -> out_topic      (default /v2v/leader/odom)
-  in_acc_topic  (std_msgs/Float32)   -> out_acc_topic  (default /v2v/leader/acc)
+  in_topic      (geometry_msgs/PoseStamped)  -> out_topic      (default /svea_b/leader/pose)
+  in_topic      (geometry_msgs/Twist)  -> out_topic      (default /svea_b/leader/velocity)
+  in_acc_topic  (std_msgs/Float32)   -> out_acc_topic  (default /svea_b/leader/acc)
                                         (acceleration from acc_estimator; set in_acc_topic:='' to disable)
 
 On the real car, set the out_* topics to a name unique per team (e.g. /v2v/team3/odom):
@@ -20,6 +21,7 @@ import time
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
+from geometry_msgs.msg import PoseStamped, Twist
 from std_msgs.msg import Bool, Float32
 from std_srvs.srv import Trigger
 
@@ -29,18 +31,21 @@ class V2VGate(Node):
     def __init__(self):
         super().__init__('v2v_gate')
         self.declare_parameter('in_topic', '/svea_b/odometry/local')
-        self.declare_parameter('out_topic', '/v2v/leader/odom')
+        self.declare_parameter('out_pose_topic', '/svea_b/leader/pose')
+        self.declare_parameter('out_vel_topic', '/svea_b/leader/velocity')
         self.declare_parameter('in_acc_topic', '/svea_b/estimated_acc')   # '' = do not relay acc
-        self.declare_parameter('out_acc_topic', '/v2v/leader/acc')
+        self.declare_parameter('out_acc_topic', '/svea_b/leader/acc')
         self.declare_parameter('drop_duration', 3.0)   # [s] length of the interruption
         self.declare_parameter('auto_drop_at', -1.0)   # [s] after start; <0 = disabled
 
         in_topic = self.get_parameter('in_topic').value
-        out_topic = self.get_parameter('out_topic').value
+        out_pose = self.get_parameter('out_pose_topic').value
+        out_vel = self.get_parameter('out_vel_topic').value
         in_acc = self.get_parameter('in_acc_topic').value
         out_acc = self.get_parameter('out_acc_topic').value
 
-        self.pub = self.create_publisher(Odometry, out_topic, 10)
+        self.pose_pub = self.create_publisher(PoseStamped, out_pose, 10)
+        self.vel_pub = self.create_publisher(Twist, out_vel, 10)
         self.create_subscription(Odometry, in_topic, self.on_odom, 10)
 
         self.acc_pub = None
@@ -56,7 +61,7 @@ class V2VGate(Node):
         self.auto_done = False
         self.create_timer(0.1, self.on_timer)
 
-        self.get_logger().info(f'relay {in_topic} -> {out_topic}')
+        self.get_logger().info(f'relay {in_topic} -> {out_pose}, {out_vel}')
         if self.acc_pub is not None:
             self.get_logger().info(f'relay {in_acc} -> {out_acc}')
 
@@ -65,7 +70,11 @@ class V2VGate(Node):
 
     def on_odom(self, msg):
         if not self.dropping():
-            self.pub.publish(msg)
+            pose = PoseStamped()
+            pose.header = msg.header
+            pose.pose = msg.pose.pose
+            self.pose_pub.publish(pose)
+            self.vel_pub.publish(msg.twist.twist)
 
     def on_acc(self, msg):
         if not self.dropping():
@@ -98,7 +107,8 @@ def main():
     except KeyboardInterrupt:
         pass
     node.destroy_node()
-    rclpy.shutdown()
+    if rclpy.ok():
+        rclpy.shutdown()
 
 
 if __name__ == '__main__':
