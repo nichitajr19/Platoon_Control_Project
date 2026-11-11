@@ -119,7 +119,7 @@ def main(
                                 "follow_mode": True,  # SVEA_a will follow SVEA_b
                             })
                     
-                    bl.node("my_examples", "acc_estimator.py",
+                    bl.node("my_examples", "acc_estimator_yuhao.py",
                             name="acc_estimator_a",
                             params={'cutoff_hz': 1.0})
             
@@ -152,7 +152,7 @@ def main(
                                 "follow_mode": False,  # SVEA_b will follow the path defined by points
                             })
                     
-                    bl.node("my_examples", "acc_estimator.py",
+                    bl.node("my_examples", "acc_estimator_yuhao.py",
                             name="acc_estimator_b",
                             params={'cutoff_hz': 1.0})
     

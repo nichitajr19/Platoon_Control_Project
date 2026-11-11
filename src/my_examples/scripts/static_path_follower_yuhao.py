@@ -253,15 +253,25 @@ class static_path_follower(rx.Node):
         # Records last velocity for IDM strategy
         self.last_velocity = 0.0
 
-        # Create a Publisher for odometry data
+        # Create a Publisher for odometry data TODO: Used for tests
         if not self.follow_mode:
-            self.pose_pub = self.create_publisher(PoseStamped, 'pose', 10)
-            self.vel_pub = self.create_publisher(Twist, 'velocity', 10)
+            self.pose_pub = self.create_publisher(PoseStamped, 'leader/pose', 10)
+            self.vel_pub = self.create_publisher(Twist, 'leader/velocity', 10)
+            self.acc_pub = self.create_publisher(Float32, 'leader/acc', 10)
             self.actual_vel = 0.0
+            self.actual_acc = 0.0
         else:
             # Create a Subscriber for the pose of the robot in front
             self.robot_in_front_pos = None  # Initialize position of the robot in front
             self.robot_in_front_vel = 0.0                   # Initialize velocity of the robot in front
+            self.robot_in_front_acc = 0.0                   # Initialize acceleration of the robot in front
+
+            # Create a Publisher for broadcasting the pose and velocity of our robot for other groups
+            self.pose_pub = self.create_publisher(PoseStamped, 'leader/pose', 10)
+            self.vel_pub = self.create_publisher(Twist, 'leader/velocity', 10)
+            self.acc_pub = self.create_publisher(Float32, 'leader/acc', 10)
+            self.actual_vel = 0.0
+            self.actual_acc = 0.0
 
         self.create_timer(self.DELTA_TIME, self.loop)
 
@@ -320,7 +330,7 @@ class static_path_follower(rx.Node):
         self.traffic_light_time_left_b = msg.data
         # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_b}")
 
-    @rx.Subscriber(PoseStamped, "/svea_b/pose")
+    @rx.Subscriber(PoseStamped, "/svea_b/leader/pose")
     def pose_callback(self, msg):
         """
         Callback function for the pose subscriber. It updates the position of the
@@ -329,7 +339,7 @@ class static_path_follower(rx.Node):
         self.robot_in_front_pos = np.array([msg.pose.position.x, msg.pose.position.y])
         # self.get_logger().info(f"Position of robot in front: {self.robot_in_front_pos}")
 
-    @rx.Subscriber(Twist, "/svea_b/velocity")
+    @rx.Subscriber(Twist, "/svea_b/leader/velocity")
     def velocity_callback(self, msg):
         """
         Callback function for the velocity subscriber. It updates the velocity of the
@@ -338,7 +348,27 @@ class static_path_follower(rx.Node):
         self.robot_in_front_vel = msg.linear.x
         # self.get_logger().info(f"Velocity of robot in front: {self.robot_in_front_vel}")
 
+    @rx.Subscriber(Float32, "/svea_b/leader/acc")
+    def acceleration_callback(self, msg):
+        """
+        Callback function for the acceleration subscriber. It updates the acceleration of the
+        robot in front based on the received message.
+        """
+        self.robot_in_front_acc = msg.data
+        self.get_logger().info("Acceleration received.")
+        # self.get_logger().info(f"Acceleration of robot in front: {self.robot_in_front_acc}")
+
+    # Subscriber of the odometry of other robot, to get the actual velocity for testing
     @rx.Subscriber(Odometry, "/svea_b/odometry/local")
+    def odometry_callback(self, msg):
+        """
+        Callback function for the odometry subscriber. It updates the actual velocity of the robot based on the received message.
+        """
+        self.actual_vel = msg.twist.twist.linear.x
+        # self.get_logger().info(f"Actual velocity of robot: {self.actual_vel}")
+
+    # Subscriber of the odometry of our robot, to get the actual velocity for broadcasting to other groups
+    @rx.Subscriber(Odometry, "/svea_a/odometry/local")
     def odometry_callback(self, msg):
         """
         Callback function for the odometry subscriber. It updates the actual velocity of the robot based on the received message.
@@ -385,7 +415,24 @@ class static_path_follower(rx.Node):
         self.last_velocity = velocity
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
+        # Publish the pose and velocity of the robot we need to follow for testing
         if not self.follow_mode:
+            pose_msg = PoseStamped()
+            pose_msg.header.frame_id = 'map'
+            pose_msg.header.stamp = self.get_clock().now().to_msg()
+            pose_msg.pose.position.x = float(x)
+            pose_msg.pose.position.y = float(y)
+            self.pose_pub.publish(pose_msg)
+
+            vel_msg = Twist()
+            vel_msg.linear.x = float(self.actual_vel)  # Use the actual velocity from odometry
+            self.vel_pub.publish(vel_msg)
+
+            acc_msg = Float32()
+            acc_msg.data = float()  # Use the actual acceleration from acc_estimator.py
+            self.acc_pub.publish(acc_msg)
+        else:
+            # Publish the pose and velocity of our robot for other groups to follow
             pose_msg = PoseStamped()
             pose_msg.header.frame_id = 'map'
             pose_msg.header.stamp = self.get_clock().now().to_msg()
