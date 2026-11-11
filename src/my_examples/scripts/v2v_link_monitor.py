@@ -19,7 +19,7 @@ import time
 
 import rclpy
 from rclpy.node import Node
-from nav_msgs.msg import Odometry
+from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import Bool, Float32
 
 
@@ -27,7 +27,7 @@ class V2VLinkMonitor(Node):
 
     def __init__(self):
         super().__init__('v2v_link_monitor')
-        self.declare_parameter('topic', '/v2v/leader/odom')                                         # TOPIC'S NAME TO BE CHOSEN WITH YUHAO
+        self.declare_parameter('topic', '/svea_b/leader/pose')                                         # TOPIC'S NAME TO BE CHOSEN WITH YUHAO
         self.declare_parameter('timeout', 0.5)     # [s] PLACEHOLDER, tune from measurements        # after timeout s with no messages --> connection lost
         self.declare_parameter('recover_n', 3)     # consecutive messages to declare link back
         self.declare_parameter('rate', 10.0)       # [Hz] monitor update rate
@@ -39,7 +39,7 @@ class V2VLinkMonitor(Node):
         self.ok_pub = self.create_publisher(Bool, '~/link_ok', 10)
         self.age_pub = self.create_publisher(Float32, '~/link_age', 10)
         self.delay_pub = self.create_publisher(Float32, '~/stamp_delay', 10)
-        self.create_subscription(Odometry, topic, self.on_odom, 10)
+        self.create_subscription(PoseStamped, topic, self.on_odom, 10)
 
         self.t_last = None         # monotonic receive time of the last message
         self.link_ok = False       # no message yet = no link
@@ -81,7 +81,8 @@ def main():
     except KeyboardInterrupt:
         pass
     node.destroy_node()
-    rclpy.shutdown()
+    if rclpy.ok():
+        rclpy.shutdown()
 
 
 if __name__ == '__main__':
