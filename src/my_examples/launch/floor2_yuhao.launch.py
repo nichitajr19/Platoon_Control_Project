@@ -57,10 +57,9 @@ def main(
                             name="v2v_gate", # used for SVEA_a for testing
                             params={
                                 "in_topic": "/self/odometry/local",
-                                "out_pose_topic": "/svea_b/leader/pose",
-                                "out_vel_topic": "/svea_b/leader/velocity",
+                                "json_topic": "/team3/v2v/state_json",
+                                "vechicle_id": "svea7",
                                 "in_acc_topic": "/self/estimated_acc",
-                                "out_acc_topic": "/svea_b/leader/acc",
                                 "drop_duration": 5.0,
                                 "auto_drop_at": -1.0,}
                             )
