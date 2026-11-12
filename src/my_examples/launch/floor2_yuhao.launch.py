@@ -15,13 +15,13 @@ def main(
     initial_pose_x: float = -2.31,
     initial_pose_y: float = -6.49,
     initial_pose_a: float = +0.96,
-    target_velocity: float = 0.5,
+    target_velocity: float = 1.0,
     fillet_radius: float = 1.5,
     real_ld: bool = False,
     wait_for_go: bool = False,
     strategy: str = "IDM",
     lights: bool = True,
-    follow_mode: bool = False
+    follow_mode: bool = True
 ):
     bl = BetterLaunch()
 
@@ -58,7 +58,7 @@ def main(
                             params={
                                 "in_topic": "/self/odometry/local",
                                 "json_topic": "/team3/v2v/state_json",
-                                "vechicle_id": "svea7",
+                                "vehicle_id": "team3",
                                 "in_acc_topic": "/self/estimated_acc",
                                 "drop_duration": 5.0,
                                 "auto_drop_at": -1.0,}
@@ -67,6 +67,25 @@ def main(
             bl.node("my_examples", "acc_estimator.py",
                             name="acc_estimator",
                             params={'cutoff_hz': 1.0})
+
+            bl.node("my_examples",
+                "v2v_link_monitor.py",
+                name="v2v_link_monitor",
+                params={
+                    "topic": "/svea_b/leader/pose",
+                    "timeout": 0.5,
+                    "recover_n": 3,
+                    "rate": 10.0,
+                    },
+                )
+
+        bl.node("my_examples",
+                "v2v_receiver.py",
+                name="v2v_receiver",
+                params={
+                    "json_topic": "/team4/v2v/state_json",
+                    },
+                )
         
         # # Added a fake car for real-world testing
         # with bl.group("svea_b"):
