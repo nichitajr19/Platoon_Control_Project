@@ -10,12 +10,12 @@ LIGHT_POS: list = [1.97, -0.83, 6.23, 5.43]     # [x_a, y_a, x_b, y_b]
 
 @launch_this
 def main(
-    is_sim: bool = True,
+    is_sim: bool = False,
     use_foxglove: bool = True,
     initial_pose_x: float = -2.31,
     initial_pose_y: float = -6.49,
     initial_pose_a: float = +0.96,
-    target_velocity: float = 1.2,
+    target_velocity: float = 0.0,
     fillet_radius: float = 1.5,
     real_ld: bool = False,
     wait_for_go: bool = False,
@@ -51,6 +51,23 @@ def main(
                             'light_pos': LIGHT_POS,
                             'light_names': LIGHT_NAMES,
                             'follow_mode': follow_mode,})
+            
+            bl.node("my_examples",
+                            "v2v_gate.py",
+                            name="v2v_gate", # used for SVEA_a for testing
+                            params={
+                                "in_topic": "/self/odometry/local",
+                                "out_pose_topic": "/svea_b/leader/pose",
+                                "out_vel_topic": "/svea_b/leader/velocity",
+                                "in_acc_topic": "/self/estimated_acc",
+                                "out_acc_topic": "/svea_b/leader/acc",
+                                "drop_duration": 5.0,
+                                "auto_drop_at": -1.0,}
+                            )
+            
+            bl.node("my_examples", "acc_estimator.py",
+                            name="acc_estimator",
+                            params={'cutoff_hz': 1.0})
         
         # # Added a fake car for real-world testing
         # with bl.group("svea_b"):
