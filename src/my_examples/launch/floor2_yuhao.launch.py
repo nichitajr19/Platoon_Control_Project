@@ -15,7 +15,7 @@ def main(
     initial_pose_x: float = -2.31,
     initial_pose_y: float = -6.49,
     initial_pose_a: float = +0.96,
-    target_velocity: float = 0.0,
+    target_velocity: float = 0.5,
     fillet_radius: float = 1.5,
     real_ld: bool = False,
     wait_for_go: bool = False,
