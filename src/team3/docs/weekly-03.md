@@ -4,7 +4,7 @@
 
 - [Stefano] worked on the V2V communication between vehicles: wrote three ROS 2 nodes (`v2v_gate`, `v2v_receiver`, `v2v_link_monitor`) that send the leader's state as the JSON agreed with      the other teams, unpack it for the IDM and detect a loss of communication; set up the FleetMQ bridge on the real car and tested the exchange with Team 4 in both directions.
 - [Yuhao] worked on implementing IDM following algorithm on ACC tasks and test it.
-- [Name #3] worked on ...
+- [Clemens] worked on obstacle detection and Obstacle Velocity Estimation
 - [Name #4] worked on ...
 
 ## Blockers
@@ -12,7 +12,8 @@
 - [Stefano] spent a lot of time getting the FleetMQ communication to start on the real car. The bridge was installed in the container (after finding out which Dockerfile the build actually   uses), but `bridge_node` waited forever for the datastreamer: only the Node for the terminal (`access`) was running, and the data Node (`stream`) had no data configuration and was not      started. Solved with the professor's hint: `fleetmq config set svea7` and `fleetmq start stream`.
 - [Stefano] The exchange with Team 4 did not work at first: our JSON was published at 10 Hz but they did not receive it. It worked once both cars used the same FleetMQ data configuration.  
 - [Stefano] The instructions to set up FleetMQ data communication on the cars were unclear and incomplete. I had to spend a lot of time to undestand how to set up and how to make the         bridge and the node work. A short step-by-step guide would have saved most of the time.
-- [Name #2] did not have much time this week
+- [Clemens] spent two days on writing the perception, then testing failed since the network was not working and thus foxglove was not working
+- [Clemens] also had other assignments thus was not able to work more than 20h on the project this week.
 
 ## Team Solutions
 
