@@ -15,13 +15,13 @@ def main(
     initial_pose_x: float = -2.31,
     initial_pose_y: float = -6.49,
     initial_pose_a: float = +0.96,
-    target_velocity: float = 1.0,
+    target_velocity: float = 0.4,
     fillet_radius: float = 1.5,
     real_ld: bool = False,
     wait_for_go: bool = False,
     strategy: str = "IDM",
     lights: bool = True,
-    follow_mode: bool = True
+    follow_mode: bool = False
 ):
     bl = BetterLaunch()
 
@@ -68,7 +68,7 @@ def main(
                             name="acc_estimator",
                             params={'cutoff_hz': 1.0})
 
-            bl.node("my_examples",
+        bl.node("my_examples",
                 "v2v_link_monitor.py",
                 name="v2v_link_monitor",
                 params={

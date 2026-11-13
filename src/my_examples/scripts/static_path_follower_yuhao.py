@@ -394,13 +394,13 @@ class static_path_follower(rx.Node):
             velocity = 0.0
             # self.get_logger().warn("V2V link lost! Stopping.")
 
-        # if self.follow_mode:
-        #     self.get_logger().info(
-        #         f"v2v={self.v2v_link_ok}, "
-        #         f"velocity={velocity:.3f}, "
-        #         f"velocity_light={velocity_light:.3f}, "
-        #         f"velocity_follow={velocity_follow:.3f}"
-        #     )
+        if self.follow_mode:
+            self.get_logger().info(
+                f"v2v={self.v2v_link_ok}, "
+                f"velocity={velocity:.3f}, "
+                f"velocity_light={velocity_light:.3f}, "
+                f"velocity_follow={velocity_follow:.3f}"
+            )
 
         self.actuation.send_control(steering, velocity)
         self.last_velocity = velocity

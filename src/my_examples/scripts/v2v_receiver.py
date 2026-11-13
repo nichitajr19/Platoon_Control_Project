@@ -27,8 +27,8 @@ from rclpy.node import Node
 from geometry_msgs.msg import PoseStamped, Twist
 from std_msgs.msg import Float32, String
 
-REQUIRED = ('timestamp', 'position_x', 'position_y', 'yaw', 'velocity', 'acceleration')
-
+# REQUIRED = ('timestamp', 'position_x', 'position_y', 'yaw', 'velocity', 'acceleration')
+REQUIRED = ('timestamp', 'position_x', 'position_y', 'velocity', 'acceleration')
 
 def parse_state(text):
     """Return the state dict of a JSON string, or raise ValueError if it is not valid."""
@@ -109,8 +109,8 @@ class V2VReceiver(Node):
         pose.header.frame_id = self.frame_id
         pose.pose.position.x = float(d['position_x'])
         pose.pose.position.y = float(d['position_y'])
-        pose.pose.orientation.z = math.sin(0.5 * float(d['yaw']))
-        pose.pose.orientation.w = math.cos(0.5 * float(d['yaw']))
+        # pose.pose.orientation.z = math.sin(0.5 * float(d['yaw']))
+        # pose.pose.orientation.w = math.cos(0.5 * float(d['yaw']))
         self.pose_pub.publish(pose)
 
         vel = Twist()
