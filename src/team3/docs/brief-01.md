@@ -1,39 +1,65 @@
-# Design Brief: [working title]
-Last updated: 2026-11-16
+# Design Brief: Combining V2V and LiDAR to follow the car ahead
+Last updated: 2026-11-17
+
 
 ## Problem
-What problem are we solving? What is wrong or uncertain? Who experiences it?
+Our follower car (IDM car following) knows where the car ahead is **only from V2V**:
+the leader sends its position and speed, and the follower computes the gap from them.
+If V2V fails, the follower is blind:
+- **Lost messages:** after 0.5 s without messages the follower assumes the leader has
+  stopped and brakes, even if the leader is still driving.
+- **Wrong messages:** if the leader sends a wrong position (e.g. bad localization),
+  the follower trusts it anyway.
 
-In urban multi-vehicle traffic, human-like car-following behavior amplifies small speed perturbations upstream—creating "ghost" traffic jams—and introduces cumulative reaction delays when a queue of vehicles accelerates from a standstill after a red traffic light turns green. Both the individual vehicles (experiencing unnecessary braking, stop-and-go discomfort, and higher energy consumption) and the broader smart-city transport network (suffering reduced intersection throughput and congestion) are negatively affected.
+The car also has a front LiDAR, which measures the distance to the car ahead directly.
+It does not depend on communication, but it is noisy and can lose the target (e.g. in curves).
+
+The two sources fail in different situations, so using both should give a follower
+that is more accurate and keeps working when one of them fails.
+
 
 ## Context
-Where is this happening, and what limits do we face? Include relevant background,
-constraints, or related systems. Avoid writing a textbook-like background.
+- SVEA cars on floor2, speed ≤ 3 m/s, one lane, traffic lights.
+- V2V already works (`fleet_publisher`: position, speed and acceleration of each car).
+- A LiDAR perception node exists (Clemens' `perception.py`) but has not been tested
+  on the real car yet.
 
-* **Existing Baseline:** We currently have a static path follower for lateral guidance, an Intelligent Driver Model (IDM) longitudinal controller capable of stopping at red lights and following a lead vehicle via V2V communication (in a human manner).
-
-* **System Constraints:** Vehicles must operate safely within limitations through dead times in the SVEAs actuators, actuator limits, grip limits, ...
 
 ## Goals
-What outcomes would define success? What’s explicitly *not* a goal?
+Measured first in simulation, then on the real car.
 
-**Success Criteria (Measurable Behaviors):**
-1. **Prevent Ghost Jams (String Stability):** Attenuate upstream velocity disturbances across a group of more than 2 vehicles such that the peak deceleration and velocity overshoot of each following vehicle is strictly smaller than that of its predecessor during sudden lead-vehicle braking events.
-2. **Improve Traffic Light Launch Efficiency:** Reduce total group clearance time through a traffic light intersection by at least 20% compared to our baseline sequential IDM controller when starting from a full stop at a red-to-green transition.
-3. **Enhance Traffic Fluidity & Comfort:** Attenuate upstream velocity disturbances across a group of more than 2 vehicles such that the peak acceleration and velocity undershoot of each following vehicle is strictly smaller than that of its predecessor during sudden lead-vehicle acceleration events. (same as goal1 but for acceleration scenarios)
-4. **Guarantee Safety Under Imperfections:** Maintain a minimum safe inter-vehicle distance ($> 0.2\text{ m}$) with zero collisions or red-light violations
+1. **Better gap estimate.** With both sources working, the estimated gap is closer to the
+   real one than with V2V alone or LiDAR alone (target: error ≤ 0.1 m on average).
+2. **No unnecessary stops when V2V is lost.** If V2V stops working for a few seconds while
+   the leader keeps driving, the follower keeps following using the LiDAR and does not stop.
+3. **Safe with wrong V2V data.** If V2V sends a wrong position, the follower notices that it
+   disagrees with the LiDAR and never gets closer than the minimum gap (0.8 m).
+4. **Works on the real car** at the same rate as the controller (≥ 20 Hz).
+5. **Closer following when the estimate is good.** The follower uses the uncertainty of the
+   estimate to choose its distance: with both sources it keeps a smaller time gap than with
+   V2V alone, with the same minimum gap.
+6. **Objects without V2V.** If an object without V2V gets between the follower and the
+   leader (cut-in), the follower brakes for the object and does not trust the V2V gap.
 
-** *not* a goal is this: **
-1. implement longitudinal mpc
-2. use a decentralized controller that gives an acceleration input to every vehicle
+
+**Not goals:**
+- tracking many objects or obstacles all around the car (only the car ahead);
 
 
 ## Initial Ideas
-A few bullets of early thoughts or directions to explore.
+- A **Kalman filter** that estimates the gap and the leader speed, updated by two
+  measurements: the gap from the LiDAR and the gap/speed from V2V.
+- The uncertainty of the Kalman filter sets the time gap: small when both sources agree,
+  larger when only one is available.
+- Stretch: use the leader's acceleration from V2V (CACC), or let the leader share what its
+  LiDAR sees, so the follower knows about obstacles it cannot see.
+- If one source is missing, the filter simply continues with the other one.
+- If the two sources disagree too much for a while, trust the LiDAR (it measures directly).
+- Test everything in simulation first by adding noise, delay and message loss on purpose.
 
-* **Centralized / Cooperative Multi-Vehicle Longitudinal MPC:** Develop a dedicated longitudinal Model Predictive Controller from scratch that optimizes the velocity profiles of the entire vehicle group rather than controlling each car in isolation. By formulating a coupled multi-vehicle longitudinal dynamics model over a prediction horizon, the controller takes in the current velocities and inter-vehicle distances of all participating cars and computes optimal acceleration commands for the group simultaneously. The cost function balances tracking each vehicle's desired cruising velocity against maintaining safe, target inter-vehicle headway distances (and penalizing excessive acceleration/jerk), naturally damping velocity waves before they form ghost jams and synchronizing the group's launch when transitioning from a red to a green light—while leaving lateral steering to our existing path follower and building upon our current traffic-light handling.
 
 ## Open Questions
-What do we need to learn or validate next?
-
-* **Centralized vs. Replicated Onboard Execution:** Is it better to run the multi-vehicle MPC centrally (on a base-station laptop or a designated leader car) and broadcast optimal velocity commands to the rest of the group, or to run identical instances of the MPC onboard each vehicle? Running replicated controllers locally avoids broadcasting control commands, though minor state-synchronization discrepancies between cars could cause slight divergence in their computed plans.
+- How well does the LiDAR see another SVEA, and up to what distance?
+- How large is the real V2V delay?
+- What can we use as the "true" gap on the real car to measure the error?
+- Does the LiDAR keep seeing the leader in the curves of floor2?
