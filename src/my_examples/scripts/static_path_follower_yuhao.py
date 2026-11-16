@@ -7,6 +7,8 @@ from svea_core.controllers.pure_pursuit import PurePursuitController
 from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
+from my_examples.speed_map import SpeedMap
+
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped, Twist
@@ -145,6 +147,7 @@ class static_path_follower(rx.Node):
     light_names = rx.Parameter(['light_a', 'light_b'])
     light_pos = rx.Parameter([1.97, -0.83, 6.23, 5.43])
     follow_mode = rx.Parameter(False)   # If true, the robot will follow the other robot in front of it, otherwise it will follow the path defined by points.
+    calibrated_speed = rx.Parameter(True)  # If true, the robot will use the calibrated speed map to convert velocity to command, otherwise it will use the raw velocity as command.
 
     # Interfaces
     
@@ -252,6 +255,9 @@ class static_path_follower(rx.Node):
 
         # Records last velocity for IDM strategy
         self.last_velocity = 0.0
+
+        # Initialize the speed map for vehicles
+        self.speed_map = (SpeedMap.for_vehicle(self.is_sim) if self.calibrated_speed else None)
 
         # Records V2V link status for follow mode
         self.v2v_link_ok = False
@@ -394,48 +400,20 @@ class static_path_follower(rx.Node):
             velocity = 0.0
             # self.get_logger().warn("V2V link lost! Stopping.")
 
-        if self.follow_mode:
-            self.get_logger().info(
-                f"v2v={self.v2v_link_ok}, "
-                f"velocity={velocity:.3f}, "
-                f"velocity_light={velocity_light:.3f}, "
-                f"velocity_follow={velocity_follow:.3f}"
-            )
+        # if self.follow_mode:
+        #     self.get_logger().info(
+        #         f"v2v={self.v2v_link_ok}, "
+        #         f"velocity={velocity:.3f}, "
+        #         f"velocity_light={velocity_light:.3f}, "
+        #         f"velocity_follow={velocity_follow:.3f}"
+        #     )
+
+        velocity = self.speed_map.command(velocity) if self.calibrated_speed else velocity
 
         self.actuation.send_control(steering, velocity)
         self.last_velocity = velocity
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
-        # Publish the pose and velocity of the robot we need to follow for testing
-        if not self.follow_mode:
-            # pose_msg = PoseStamped()
-            # pose_msg.header.frame_id = 'map'
-            # pose_msg.header.stamp = self.get_clock().now().to_msg()
-            # pose_msg.pose.position.x = float(x)
-            # pose_msg.pose.position.y = float(y)
-            # self.pose_pub.publish(pose_msg)
-
-            # vel_msg = Twist()
-            # vel_msg.linear.x = float(self.actual_vel)  # Use the actual velocity from odometry
-            # self.vel_pub.publish(vel_msg)
-
-            # acc_msg = Float32()
-            # acc_msg.data = float()  # Use the actual acceleration from acc_estimator.py
-            # self.acc_pub.publish(acc_msg)
-            pass
-        else:
-            # Publish the pose and velocity of our robot for other groups to follow
-            # pose_msg = PoseStamped()
-            # pose_msg.header.frame_id = 'map'
-            # pose_msg.header.stamp = self.get_clock().now().to_msg()
-            # pose_msg.pose.position.x = float(x)
-            # pose_msg.pose.position.y = float(y)
-            # self.pose_pub.publish(pose_msg)
-
-            # vel_msg = Twist()
-            # vel_msg.linear.x = float(self.actual_vel)  # Use the actual velocity from odometry
-            # self.vel_pub.publish(vel_msg)
-            pass
 
     def velocity_control(self, strategy, x, y, x_front, y_front, v_front):
         # Output the target velocity based on the selected strategy

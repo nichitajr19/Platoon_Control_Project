@@ -10,7 +10,7 @@ LIGHT_POS: list = [1.97, -0.83, 6.23, 5.43]     # [x_a, y_a, x_b, y_b]
 
 @launch_this
 def main(
-    is_sim: bool = False,
+    is_sim: bool = True,
     use_foxglove: bool = True,
     initial_pose_x: float = -2.31,
     initial_pose_y: float = -6.49,
@@ -21,7 +21,8 @@ def main(
     wait_for_go: bool = False,
     strategy: str = "IDM",
     lights: bool = True,
-    follow_mode: bool = False
+    follow_mode: bool = False,
+    calibrated_speed: bool = True
 ):
     bl = BetterLaunch()
 
@@ -50,7 +51,8 @@ def main(
                             'strategy': strategy,
                             'light_pos': LIGHT_POS,
                             'light_names': LIGHT_NAMES,
-                            'follow_mode': follow_mode,})
+                            'follow_mode': follow_mode,
+                            'calibrated_speed': calibrated_speed,})
             
             bl.node("my_examples",
                             "v2v_gate.py",
@@ -152,11 +154,12 @@ def main(
                                 "light_names": LIGHT_NAMES,
                                 "localization/base_frame": f"{name}/base_link",
                                 "follow_mode": True,  # SVEA_a will follow SVEA_b
+                                "calibrated_speed": calibrated_speed,
                             })
                     
-                    # bl.node("my_examples", "acc_estimator.py",
-                    #         name="acc_estimator_a",
-                    #         params={'cutoff_hz': 1.0})
+                    bl.node("my_examples", "acc_estimator.py",
+                            name="acc_estimator_a",
+                            params={'cutoff_hz': 1.0})
 
                     # bl.node("my_examples",
                     #         "v2v_gate.py",
@@ -198,6 +201,7 @@ def main(
                                 "light_names": LIGHT_NAMES,
                                 "localization/base_frame": f"{name}/base_link",
                                 "follow_mode": False,  # SVEA_b will follow the path defined by points
+                                "calibrated_speed": calibrated_speed,
                             })
                     
                     bl.node("my_examples", "acc_estimator.py",
