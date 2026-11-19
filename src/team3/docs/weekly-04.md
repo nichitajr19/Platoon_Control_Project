@@ -1,8 +1,12 @@
-# Week 0 (Template)
+# Week 4
 
 ## Updates (Required for each member)
 
-- [Name #1] worked on ...
+- [Stefano] worked on:
+  - Brief 01 (combining V2V and LiDAR to follow the car ahead), together with [Nichita]
+  - His own proposal of the implementation plan for brief 00 (ordered steps, weekly schedule with a plan A and a plan B, metrics, what to cut if time runs short, and open questions)
+  - Presenting the plan to the team, to be merged with the others' plans into the final team plan
+  - Slides on the metrics, scenarios and goals of brief 00 for the team presentation
 - [Name #2] worked on ...
 - [Name #3] worked on ...
 - [Name #4] worked on ...
