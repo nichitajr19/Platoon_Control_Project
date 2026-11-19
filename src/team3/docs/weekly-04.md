@@ -7,7 +7,11 @@
   - His own proposal of the implementation plan for brief 00 (ordered steps, weekly schedule with a plan A and a plan B, metrics, what to cut if time runs short, and open questions)
   - Presenting the plan to the team, to be merged with the others' plans into the final team plan
   - Slides on the metrics, scenarios and goals of brief 00 for the team presentation
-- [Name #2] worked on ...
+- [Yuhao] worked on:
+  - Merging week 3's outcome into main branch for further development.
+  - Try to add more vehicles into simulation as team's plan, but failed for now.
+  - Slides on the timetable of project work for the team presentation
+  - Brief 00, with main contribution from [Clemens]
 - [Name #3] worked on ...
 - [Name #4] worked on ...
 
