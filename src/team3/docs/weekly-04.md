@@ -16,9 +16,6 @@
   - Brief 01 (combining V2V and LiDAR to follow the car ahead), together with [Stefano]; after the workshop feedback it became an add-on of brief 00: the fallback of the cooperative MPC when V2V is lost or wrong
   - Project planning with the team: the problem (ghost jams and slow starts at green), the test scenarios, the metrics (string stability, clearance time, ∫a², minimum gap) and the goals
   - The roadmap of the project as an XMind map (macro goals and tasks, core vs extra, status of each task)
-  - A first literature list for the literature review (string stability, MPC for platoons, CACC, graceful degradation of CACC)
-  - Slides on brief 01 and on the roadmap for the team presentation
-- [Name #4] worked on ...
 
 ## Blockers
 
