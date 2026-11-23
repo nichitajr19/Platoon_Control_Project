@@ -108,6 +108,7 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool):
                 "gap_mode": "path",
                 "car_length": SVEA_LENGTH,
                 "time_gap": p["time_gap"],
+                "idm_accel": p["idm_accel"],
                 "ring": p["ring"],
                 "map_obstacle_stop": p["map_obstacle_stop"],
             })
@@ -155,6 +156,7 @@ def main(
     speed_tau: float = -1.0,          # sim: [s] override of the time constant
     follow: bool = False,             # sim: car following (IDM, static_path_follower_yuhao) with V2V
     idm_time_gap: float = 1.5,        # follow: IDM desired time gap T [s]
+    idm_accel: float = 1.0,           # follow: IDM maximum acceleration a [m/s^2]
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -259,7 +261,8 @@ def main(
                         points=POINTS, is_sim=is_sim, target_velocity=target_velocity,
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
-                        ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap),
+                        ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
+                        idm_accel=idm_accel),
                         use_acc_estimator)
                     continue
 

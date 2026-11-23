@@ -159,6 +159,7 @@ class static_path_follower(rx.Node):
     leader_acc_topic = rx.Parameter('/svea_b/leader/acc')
     link_ok_topic = rx.Parameter('/v2v_link_monitor/link_ok')
     gap_mode = rx.Parameter('euclidean')     # euclidean: straight line | path: arc length along the path, forward
+    idm_accel = rx.Parameter(1.0)            # [m/s^2] IDM maximum acceleration a (car following)
     time_gap = rx.Parameter(1.5)             # [s] IDM desired time gap T to the car in front
     car_length = rx.Parameter(0.0)           # [m] subtracted from the centre distance: the IDM gap is bumper to bumper
     use_lights = rx.Parameter(True)          # False: ignore the traffic lights (no light = red otherwise)
@@ -519,7 +520,7 @@ class static_path_follower(rx.Node):
             """
             Uses IDM method to control the velocity of the robot based on the distance and velocity to the robot in front of it.
             """
-            acceleration = 1.0      
+            acceleration = float(self.idm_accel)      
             desired_velocity = self.target_velocity
             safe_distance = 0.5  # Minimum safe distance to the robot in front
             working_distance = 5.0  # Distance within which the vehicle starts to decelerate for the robot in front

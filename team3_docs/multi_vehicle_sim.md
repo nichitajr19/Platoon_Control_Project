@@ -14,7 +14,7 @@ Every terminal first needs the DDS settings (section 2) and `source install/setu
 ```bash
 # --- start N cars (here 7) on the ring, car following, real-car delay, waiting for the start
 ros2 launch my_examples floor2.launch.py n_vehicles:=7 track:=ring follow:=true \
-    actuation_model:=real wait_for_go:=true use_lidar:=false idm_time_gap:=0.8
+    actuation_model:=real wait_for_go:=true use_lidar:=false idm_accel:=0.5 idm_time_gap:=1.0
 
 # --- start all cars together (wait until the last car, svea_g for 7, is up)
 ros2 run my_examples go.py 7            # N = number of cars: waits until N cars listen
@@ -34,7 +34,7 @@ ros2 topic echo /svea_c/idm/gap                     # gap to the car in front [m
 ros2 topic hz /team3/v2v/state_json                 # V2V: 10 Hz per car (70 Hz with 7 cars)
 
 # --- whole experiment with a bag + plot (about 3 min, uses ROS_DOMAIN_ID 77)
-bash src/my_examples/analysis/ring_test.sh 7 svea_c 0.2 3 my_run idm_time_gap:=0.8
+bash src/my_examples/analysis/ring_test.sh 7 svea_c 0.2 3 my_run idm_accel:=0.5 idm_time_gap:=1.0
 python3 src/my_examples/analysis/ring_waves.py src/my_examples/analysis/bags/my_run
 ```
 
@@ -56,7 +56,7 @@ Gotchas:
 - `ros2 param set ... target_velocity` does nothing: the nodes read parameters only at startup.
   Use `set_speed`.
 - Starting any ROS process (`set_speed`, `ros2 topic echo`, Foxglove connecting) briefly delays
-  the messages of every car. With `idm_time_gap:=0.8` that alone can start a jam. Start the tools
+  the messages of every car. With the ghost-jam settings that alone can start a jam. Start the tools
   before `/go`, or give `set_speed` a delay.
 
 ## 1. Get the code and build
@@ -196,7 +196,7 @@ to bumper** (SVEA length 0.586 m).
 ```bash
 # terminal 1 (7 cars, ghost jam)
 ros2 launch my_examples floor2.launch.py n_vehicles:=7 track:=ring follow:=true \
-    actuation_model:=real wait_for_go:=true use_lidar:=false idm_time_gap:=0.8
+    actuation_model:=real wait_for_go:=true use_lidar:=false idm_accel:=0.5 idm_time_gap:=1.0
 # terminal 2, when the last car (svea_g) is up
 ros2 run my_examples go.py 7
 # terminal 3, after ~15 s at constant speed: svea_c at 0.2 m/s for 3 s
@@ -207,6 +207,7 @@ ros2 run my_examples set_speed.py svea_c 0.2 3
 |---|---|---|
 | `follow` | `false` | car following with IDM + V2V (Yuhao's follower) |
 | `idm_time_gap` | `1.5` | IDM desired time gap T [s] |
+| `idm_accel` | `1.0` | IDM maximum acceleration a [m/s²] (Yuhao's value: 1.0) |
 | `target_velocity` | `1.2` | IDM desired speed v0 [m/s] (real speed) |
 
 With `follow:=true`, `set_speed` is a **cap on the real speed** of the car, not a command. To
@@ -218,28 +219,43 @@ long before the disturbance.
 **Results** (7 cars, `actuation_model:=real`, v0 = 1.2 m/s, `svea_c` capped at 0.2 m/s for 3 s;
 `analysis/ring_test.sh` + `analysis/ring_waves.py`):
 
-| T | before the disturbance | lowest speed of each car along the wave (c, d, e, f, g, a, b) | after |
+| a | T | before | after the disturbance |
 |---|---|---|---|
-| 1.5 s | 0.69 m/s, gap 1.6 m | 0.19, 0.20, 0.25, 0.29, 0.33, 0.38, 0.43 | the wave dies out in ~30 s |
-| 0.8 s | 0.95 m/s, gap 1.6 m | 0.2, then **every car stops** (≈ 0) | **ghost jam**: a stop-and-go wave keeps going around the ring (period ≈ 4 s per car); smallest gap 0.29 m |
+| 1.0 | 1.5 s | 0.69 m/s, gap 1.6 m | the wave goes back along the ring and gets weaker at every car (lowest speeds 0.19, 0.20, 0.25, 0.29, 0.33, 0.38, 0.43); gone in ~30 s |
+| 1.0 | 0.8 s | 0.95 m/s, gap 1.6 m | every car stops once, but the flow becomes uniform again after ~30–60 s (a long transient, **not** a lasting jam) |
+| **0.5** | **1.0 s** | 0.87 m/s, gap 1.6 m | **ghost jam**: every car stops at each pass of the wave; it keeps going for the whole recording (140 s, same amplitude); smallest gap 0.23 m, no collision |
 
-With T = 1.5 s the IDM is string stable: each car brakes less than the car in front, so the
-wave dies out. With T ≤ 0.8 s (and the delay + lag of the real car) it is unstable: each car
-brakes more than the one in front, and the jam keeps going after the cause is gone.
+With Yuhao's acceleration (a = 1.0) the uniform flow always comes back, whatever T is. Only
+with a "lazy" acceleration (a ≤ 0.7) does the stop-and-go stay. Even then the ring is
+**metastable**:
+- a small disturbance (0.8 m/s for 1 s) dies out;
+- a strong one (0.2 m/s for 3 s) locks the traffic into a lasting jam.
 
-| T = 1.5 s: the wave dies out | T = 0.8 s: ghost jam |
+Real traffic does the same: the jam needs a trigger above a threshold. With 7 cars on this short
+ring we never found a setting where any small noise grows by itself.
+
+| a = 1.0, T = 1.5 s: the wave dies out | a = 0.5, T = 1.0 s: lasting ghost jam |
 |---|---|
-| ![](ring_ghost_jam/ring_7_T15_wave_dies_out.png) | ![](ring_ghost_jam/ring_7_T08_ghost_jam.png) |
+| ![](ring_ghost_jam/ring_7_T15_wave_dies_out.png) | ![](ring_ghost_jam/ring_7_a05_T10_ghost_jam.png) |
 
-An offline scan (`analysis/ring_scan.py`, no ROS, a few seconds) with the same IDM and actuator
-model puts the limit at T ≈ 0.9 s for 7 cars
-and v0 = 1.2 m/s. With 5 cars, or with v0 = 0.8–1.0 m/s, the wave always died out (T ≥ 0.7 s):
-the cars are further apart, which is closer to free flow.
+Offline scan (`analysis/ring_scan.py`, no ROS, a few seconds; it matches ROS). For 7 cars and
+v0 = 1.2 m/s, after svea_c at 0.2 m/s for 3 s, the speed oscillation 150–200 s later
+(std [m/s]; * = jam still there):
+
+| a \ T | 1.5 s | 1.0 s | 0.8 s | 0.5 s |
+|---|---|---|---|---|
+| 1.0 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 0.7 | 0.00 | 0.00 | 0.35* | 0.42* |
+| 0.5 | 0.00 | 0.39* | 0.43* | 0.47* |
+| 0.3 | 0.35* | 0.44* | 0.46* | 0.49* |
+
+Watch out: look at least **2 minutes** after the disturbance. With a = 1.0, T = 0.8 s the
+stop-and-go lasts tens of seconds before dying out.
 
 ```bash
-# inside the container: whole test + plot (about 3 min)
-bash src/my_examples/analysis/ring_test.sh 7 svea_c 0.2 3 ring_7_T08 idm_time_gap:=0.8
-python3 src/my_examples/analysis/ring_waves.py src/my_examples/analysis/bags/ring_7_T08
+# inside the container: whole test + plot (about 4 min; T_AFTER = seconds recorded after the disturbance)
+T_AFTER=150 bash src/my_examples/analysis/ring_test.sh 7 svea_c 0.2 3 ring_7_jam idm_accel:=0.5 idm_time_gap:=1.0
+python3 src/my_examples/analysis/ring_waves.py src/my_examples/analysis/bags/ring_7_jam
 ```
 
 Topics for the metrics, per car: `odometry/local` (speed), `idm/gap` (bumper-to-bumper gap used
@@ -436,7 +452,8 @@ Measured on a laptop with WSL2 limited to 6 cores and 7.8 GB RAM, light setup:
 - `scripts/set_speed.py`: optional delay.
 - `analysis/ring_test.sh`, `analysis/ring_waves.py` (new): ring test with a disturbance, and its
   plot and table.
-- `analysis/ring_scan.py` (new): the same ring offline (no ROS), to scan N, v0 and T in seconds.
+- `analysis/ring_scan.py` (new): the same ring offline (no ROS), to scan N, v0, a and T in seconds.
+- `static_path_follower_yuhao.py` `idm_accel` / launch `idm_accel`: IDM acceleration a (default 1.0, as before).
 
 CPU with 7 cars following (6 cores): about 460 % → 210 % after the changes above.
 
@@ -484,19 +501,26 @@ disturbance. Fixes:
 Rule for experiments: N ≤ 7, `use_lidar:=false`, no Foxglove while recording a bag, and
 check `ring_waves.py`'s table (`link lost` must be 0 after `/go`).
 
-**5. Ghost jam reproduced.** Whether a small slowdown dies out or grows depends on the IDM time
-gap T and on the density (the number of cars on the ring):
+**5. Ghost jam reproduced.** Whether the traffic goes back to uniform flow after one car slows
+down depends on the IDM acceleration a, on the time gap T and on the density (number of cars
+on the ring):
 
-| Cars | v0 | T | What happens after one car slows down |
-|---|---|---|---|
-| 7 | 1.2 m/s | 1.5 s | the wave dies out (string stable) |
-| 7 | 1.2 m/s | ≤ 0.8 s | the wave grows until the cars stop, then a stop-and-go wave keeps going around the ring |
-| 5 | 0.8–1.2 m/s | ≥ 0.7 s | always dies out (gap too large, close to free flow) |
+| Cars | v0 | a | T | What happens after one car slows down (0.2 m/s for 3 s) |
+|---|---|---|---|---|
+| 7 | 1.2 m/s | 1.0 | 1.5 s | the wave dies out at every car |
+| 7 | 1.2 m/s | 1.0 | 0.8 s | the cars stop once, then uniform flow again after ~30–60 s |
+| 7 | 1.2 m/s | 0.5 | 1.0 s | **lasting stop-and-go wave** (ghost jam), checked for 140 s |
+| 5 | 0.8–1.2 m/s | 1.0 | ≥ 0.7 s | always dies out (gap too large, close to free flow) |
 
-For the baseline (IDM) vs. the next controller (MPC), use 7 cars, v0 = 1.2 and T = 0.8 s, with
-the same disturbance (`svea_c` 0.2 m/s for 3 s). There the IDM fails clearly, so an
-improvement is easy to see. In the offline model, after the jam, the cars go back to uniform
-flow. In ROS the small noise of the simulation keeps the stop-and-go going.
+First version of these notes (corrected): "T = 0.8 s gives a lasting jam" was wrong. The run
+was only 50 s long, and the stop-and-go was a long transient that dies out (seen in the
+simulation by Nichita, then confirmed with 300 s runs). The jam lasts only with a lower a.
+
+For the baseline (IDM) vs. the next controller (MPC), use 7 cars, v0 = 1.2 m/s, a = 0.5 m/s²,
+T = 1.0 s, and the same disturbance (`svea_c` 0.2 m/s for 3 s, `ring_test.sh`). There the IDM
+fails clearly, so an improvement is easy to see. a = 0.5 is also a plausible "lazy human
+driver". The traffic is metastable: small disturbances die out, a strong one starts a lasting
+jam. So report the size of the disturbance with every result.
 
 **6. Changes to Yuhao's follower** (the defaults keep his 2-car setup):
 - leader topics are parameters;
