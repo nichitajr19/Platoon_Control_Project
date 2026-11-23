@@ -43,10 +43,12 @@ class LocalizationInterface(rx.Field):
         """Start the localization interface by subscribing to the odometry topic."""
         self.node.get_logger().info("Starting Localization interface Node...")
 
-        # Transforms
-        self.tf_buffer = tf2_ros.Buffer()
-        self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self.node, spin_thread=True)
-        
+        # Transforms: created lazily (see _ensure_tf). A TransformListener receives
+        # ALL /tf traffic of ALL vehicles, which is wasted CPU when the odometry is
+        # already in the target frames (e.g. simulation) and scales as N^2 with N cars.
+        self.tf_buffer = None
+        self.tf_listener = None
+
         self.node.get_logger().info("Localization interface is ready.")
         return self._is_started
         
@@ -70,6 +72,12 @@ class LocalizationInterface(rx.Field):
                 cb(self._odom_msg)
             except Exception as e:
                 self.node.get_logger().error(f"Error in callback: {e}")
+
+    def _ensure_tf(self) -> None:
+        """Create the TF buffer/listener the first time a transform is really needed."""
+        if self.tf_buffer is None:
+            self.tf_buffer = tf2_ros.Buffer()
+            self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self.node, spin_thread=True)
 
     def transform_odom(
         self,
@@ -109,6 +117,7 @@ class LocalizationInterface(rx.Field):
         ps.pose   = odom.pose.pose
 
         if pose_source != pose_target:
+            self._ensure_tf()
             # Guard (optional but nice for clearer logs)
             if not self.tf_buffer.can_transform(pose_target, pose_source, stamp, timeout):
                 raise RuntimeError(
@@ -125,6 +134,7 @@ class LocalizationInterface(rx.Field):
         ts.twist = odom.twist.twist
 
         if ts.header.frame_id != twist_target:
+            self._ensure_tf()
             if not self.tf_buffer.can_transform(twist_target, ts.header.frame_id, stamp, timeout):
                 raise RuntimeError(
                     f"No TF from '{ts.header.frame_id}' to '{twist_target}' at {stamp.to_msg()}"

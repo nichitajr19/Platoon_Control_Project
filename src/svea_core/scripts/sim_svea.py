@@ -117,7 +117,11 @@ class sim_svea(rx.Node):
         velocity = self._percent_to_vel(self.velocity_req / self.PERC_TO_LLI_COEFF)
         velocity += np.random.normal(0, self.SPEED_NOISE_STD)
         
-        if not (curr_time.sec - self.last_ctrl_time.sec) < self.CTRL_WAIT_TIME:
+        # full-precision age of the last control (comparing only .sec zeroed the
+        # command at every change of second until the next control arrived)
+        ctrl_age = (curr_time.sec - self.last_ctrl_time.sec) \
+            + (curr_time.nanosec - self.last_ctrl_time.nanosec) * 1e-9
+        if not ctrl_age < self.CTRL_WAIT_TIME:
             steering, velocity = 0.0, 0.0
 
         self.model.update(steering, velocity, dt=self.time_step)
@@ -171,7 +175,6 @@ class sim_svea(rx.Node):
         map2odom.header.frame_id = self.map_frame
         map2odom.child_frame_id = self.odom_frame
         map2odom.transform.rotation.w = 1.0
-        self.tf_br.sendTransform(map2odom)
 
         odom2base = TransformStamped()
         odom2base.header.stamp = odom_msg.header.stamp
@@ -181,7 +184,8 @@ class sim_svea(rx.Node):
         odom2base.transform.translation.y = odom_msg.pose.pose.position.y
         odom2base.transform.translation.z = odom_msg.pose.pose.position.z
         odom2base.transform.rotation = odom_msg.pose.pose.orientation
-        self.tf_br.sendTransform(odom2base)
+        # one /tf message with both transforms instead of two messages
+        self.tf_br.sendTransform([map2odom, odom2base])
 
 if __name__ == '__main__':
     sim_svea.main()

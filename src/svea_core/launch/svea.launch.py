@@ -64,8 +64,9 @@ def main(
                    map_name=map_name,
                    initial_pose_x=initial_pose_x,
                    initial_pose_y=initial_pose_y,
-                   initial_pose_a=initial_pose_a)
-    
+                   initial_pose_a=initial_pose_a,
+                   use_lidar=use_lidar)
+
     else:
 
         ## Start Low-Level Interface (LLI)

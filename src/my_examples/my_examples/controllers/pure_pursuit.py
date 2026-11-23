@@ -40,6 +40,7 @@ class PurePursuitController:
 
     L = 0.324  # [m] wheel base of vehicle
     real_ld = False  # True: Ld = distanza reale dal target, False: Ld = k*v + Lfc (originale)
+    is_looping = False  # True: closed path, look-ahead wraps around and never finishes
 
 
 
@@ -134,14 +135,20 @@ class PurePursuitController:
         Lf = max(self.k * vel + dynamic_lfc, 1.2)
 
         # search look ahead target point index
-        while Lf > dist and (ind + 1) < len(self.traj_x):
-            dx = self.traj_x[ind + 1] - self.traj_x[ind]
-            dy = self.traj_y[ind + 1] - self.traj_y[ind]
+        # is_looping: the trajectory is a closed loop, so the look-ahead wraps from the
+        # last point back to the first one instead of stopping (and never terminates).
+        n = len(self.traj_x)
+        steps = 0
+        while Lf > dist and steps < n and (self.is_looping or (ind + 1) < n):
+            nxt = (ind + 1) % n
+            dx = self.traj_x[nxt] - self.traj_x[ind]
+            dy = self.traj_y[nxt] - self.traj_y[ind]
             dist += math.sqrt(dx ** 2 + dy ** 2)
-            ind += 1
+            ind = nxt
+            steps += 1
 
         # terminating condition
-        if dist < self.termination_distance:
+        if not self.is_looping and dist < self.termination_distance:
             self.is_finished = True
             pass
 

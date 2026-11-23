@@ -167,6 +167,9 @@
         },
         "/light_b/visualization": {
           "visible": true
+        },
+        "/vehicle_markers": {
+          "visible": true
         }
       },
       "publish": {

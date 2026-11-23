@@ -46,8 +46,10 @@ def main(
     map_frame: str = 'map',
     odom_frame: str = '{name}/odom',
     base_frame: str = '{name}/base_link',
+    use_lidar: bool = True,
 ):
     bl = BetterLaunch()
+    use_lidar = str(use_lidar).lower() in ("true", "1", "yes")
 
     odom_frame = odom_frame.format(name=name)
     base_frame = base_frame.format(name=name)
@@ -66,7 +68,7 @@ def main(
                             odom_frame=odom_frame,
                             base_frame=base_frame))
 
-        if OBSTACLES:
+        if OBSTACLES and use_lidar:
             # Start simulated LiDAR
             bl.node("svea_core", "sim_lidar.py",
                     name="sim_lidar",

@@ -12,6 +12,7 @@ from nav_msgs.msg import OccupancyGrid
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import String, Float32, Float64, Empty
+from visualization_msgs.msg import Marker
 from rclpy.qos import QoSProfile, DurabilityPolicy
 from my_examples.path_utils import fillet_path, cross_track_error, distance_along_path
 from my_examples.controllers.speed_planner import SpeedPlanner
@@ -77,6 +78,8 @@ class static_path_follower(rx.Node):
     a_acc = rx.Parameter(1.0)         # [m/s^2] maximum acceleration allowed to the planner
     a_dec = rx.Parameter(1.0)         # [m/s^2] design deceleration used to brake
     stop_margin = rx.Parameter(0.5)   # [m] distance to keep before the stop line
+    red_stop_distance = rx.Parameter(0.8)  # [m] constant mode: stop at red within this distance of the line
+    verbose = rx.Parameter(False)     # True = print lights/target_v every second
 
 
     
@@ -188,6 +191,11 @@ class static_path_follower(rx.Node):
         self.actuation.enable_difflock() 
 
         self.err_pub = self.create_publisher(Float64, 'tracking_error', 10)
+
+        # Vehicle body + name on ONE global topic, shared by all vehicles (ns = vehicle name),
+        # so Foxglove shows every SVEA by enabling only /vehicle_markers.
+        self.vehicle_name = self.get_namespace().strip('/') or 'self'
+        self.vehicle_marker_pub = self.create_publisher(Marker, '/vehicle_markers', 10)
         self.started = not self.wait_for_go
         if self.wait_for_go:
             self.create_subscription(Empty, '/go', self.on_go, 10)
@@ -197,22 +205,13 @@ class static_path_follower(rx.Node):
             self.path.publish_path(self.controller.traj_x,
                                    self.controller.traj_y)
             self.ref_pub.publish(self.make_path_msg(self.ref_path))
-            self.get_logger().info(f"lights={self.light_states} time_left={[round(t, 1) for t in self.light_times]} "
-                                   f"target_v={self.controller.target_velocity:.2f}")
+            if self.verbose:
+                self.get_logger().info(f"lights={self.light_states} time_left={[round(t, 1) for t in self.light_times]} "
+                                       f"target_v={self.controller.target_velocity:.2f}")
         self.create_timer(1, logger)
 
         if "obstacle_list" not in self.__dict__:
             self.obstacle_list = []
-
-        # Acquire the position of the traffic light, for now it is pre-defined
-        self.traffic_light_pos_a = np.array([1.731, -1.179])  # Position of the traffic light
-        self.traffic_light_pos_b = np.array([8.0, 8.028])  # Position of the second traffic light
-
-        # Initialize traffic light state and time left
-        self.traffic_light_state_a = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
-        self.traffic_light_state_b = 0                    # 0: Red, 1: Yellow with next Green, 2: Green, 3: Yellow with next Red
-        self.traffic_light_time_left_a = 0.0                # Time left until the traffic light changes
-        self.traffic_light_time_left_b = 0.0                # Time left until the traffic light changes
 
         self.create_timer(self.DELTA_TIME, self.loop)
 
@@ -220,58 +219,6 @@ class static_path_follower(rx.Node):
         self.started = True
         self.get_logger().info("GO")
 
-
-    @rx.Subscriber(String, "/light_a/state")
-    def traffic_light_state_callback_a(self, msg):
-        """
-        Callback function for the traffic light state subscriber. It updates the
-        traffic light state based on the received message.
-        """
-        if msg.data == 'Rd':
-            self.traffic_light_state_a = 0
-        elif msg.data == 'YG':
-            self.traffic_light_state_a = 1
-        elif msg.data == 'Gr':
-            self.traffic_light_state_a = 2
-        elif msg.data == 'YR':
-            self.traffic_light_state_a = 3
-
-        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_a}")
-
-    @rx.Subscriber(Float32, "/light_a/time_left")
-    def traffic_light_time_left_callback_a(self, msg):
-        """
-        Callback function for the traffic light time left subscriber. It updates the
-        time left until the traffic light changes based on the received message.
-        """
-        self.traffic_light_time_left_a = msg.data
-        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_a}")
-
-    @rx.Subscriber(String, "/light_b/state")
-    def traffic_light_state_callback_b(self, msg):
-        """
-        Callback function for the traffic light state subscriber. It updates the
-        traffic light state based on the received message.
-        """
-        if msg.data == 'Rd':
-            self.traffic_light_state_b = 0
-        elif msg.data == 'YG':
-            self.traffic_light_state_b = 1
-        elif msg.data == 'Gr':
-            self.traffic_light_state_b = 2
-        elif msg.data == 'YR':
-            self.traffic_light_state_b = 3
-
-        # self.get_logger().info(f"Current traffic light state: {msg.data}, internal state: {self.traffic_light_state_b}")
-
-    @rx.Subscriber(Float32, "/light_b/time_left")
-    def traffic_light_time_left_callback_b(self, msg):
-        """
-        Callback function for the traffic light time left subscriber. It updates the
-        time left until the traffic light changes based on the received message.
-        """
-        self.traffic_light_time_left_b = msg.data
-        # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_b}")
 
     def loop(self):
         """
@@ -287,34 +234,67 @@ class static_path_follower(rx.Node):
             return
 
         state = self.localizer.get_state()
-        x, y, _, vel = state
+        x, y, yaw, vel = state
+        self.publish_vehicle_marker(x, y, yaw)
+
+        # meters to travel along the path to reach each stop line (light_pos, same order as light_names)
+        ds = [distance_along_path(self.ref_path, x, y, sx, sy) for sx, sy in self.light_xy]
 
         if self.speed_mode == 'min_time':
-            # meters to travel along the path to reach each stop line
-            ds = [distance_along_path(self.ref_path, x, y, sx, sy) for sx, sy in self.light_xy]
             self.controller.target_velocity = self.planner.target(
                 vel, list(zip(ds, self.light_states, self.light_times)))
         else:
             self.controller.target_velocity = self.target_velocity
 
+        # the velocity of the controller (PI around controller.target_velocity) is the one sent:
+        # before, a final `velocity = self.target_velocity` discarded it and min_time had no effect
         steering, velocity = self.controller.compute_control(state)
 
-        if self.traffic_light_state_a == 0 and np.linalg.norm(
-            np.array([x, y]) - self.traffic_light_pos_a
-        ) < 0.8 and x < self.traffic_light_pos_a[0]:
+        # constant mode: hard stop at a red light just before its stop line.
+        # min_time already brakes for the lights inside the planner.
+        if self.speed_mode == 'constant' and self.red_light_ahead(ds):
             velocity = 0.0
-        elif self.traffic_light_state_b == 0 and np.linalg.norm(
-            np.array([x, y]) - self.traffic_light_pos_b
-        ) < 0.8 and x < self.traffic_light_pos_b[0]:
-            velocity = 0.0
-        else:
-            velocity = self.target_velocity
 
         if self.obstacle_avoidance(x, y, threshold=0.3):
             velocity = 0.0
             self.get_logger().warn("Obstacle detected! Stopping.")
         self.actuation.send_control(steering, velocity)
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
+
+    def red_light_ahead(self, ds):
+        """True if a light is red and its stop line is less than red_stop_distance m ahead.
+
+        ds: distance along the path to each stop line. A line just passed is ~one lap away,
+        so it never triggers. No message yet (None) = unknown light: do not stop.
+        """
+        return any(s == 'Rd' and d < self.red_stop_distance
+                   for d, s in zip(ds, self.light_states))
+
+    def publish_vehicle_marker(self, x, y, yaw):
+        """Publish an oriented box (the car) and a text label on /vehicle_markers."""
+        stamp = self.get_clock().now().to_msg()
+        for marker_id, shape in ((0, Marker.CUBE), (1, Marker.TEXT_VIEW_FACING)):
+            m = Marker()
+            m.header.frame_id = 'map'
+            m.header.stamp = stamp
+            m.ns = self.vehicle_name
+            m.id = marker_id
+            m.type = shape
+            m.action = Marker.ADD
+            m.pose.position.x = float(x)
+            m.pose.position.y = float(y)
+            m.pose.orientation.z = float(np.sin(yaw / 2))
+            m.pose.orientation.w = float(np.cos(yaw / 2))
+            m.color.r, m.color.g, m.color.b, m.color.a = 1.0, 0.3, 0.1, 1.0
+            if shape == Marker.CUBE:
+                m.pose.position.z = 0.1
+                m.scale.x, m.scale.y, m.scale.z = 0.5, 0.25, 0.2      # ~SVEA size [m]
+            else:
+                m.pose.position.z = 0.6
+                m.scale.z = 0.3                                       # text height [m]
+                m.color.r, m.color.g, m.color.b = 1.0, 1.0, 1.0
+                m.text = self.vehicle_name
+            self.vehicle_marker_pub.publish(m)
 
     def tracking_error(self, x, y):
         return cross_track_error(self.ref_path, x, y)
@@ -334,13 +314,12 @@ class static_path_follower(rx.Node):
 
     def obstacle_avoidance(self, x, y, threshold=0.3):
         # Only check if there are obstacles nearby, actual control is handled in the loop
-        for obs in self.obstacle_list:
-            obs_x, obs_y = obs
-            distance = np.sqrt((x - obs_x) ** 2 + (y - obs_y) ** 2)
-            if distance < threshold:  # Threshold distance for obstacle avoidance
-                # self.get_logger().warn(f"Obstacle detected at ({obs_x}, {obs_y})! Stopping.")
-                return True
-        return False
+        if not len(self.obstacle_list):
+            return False
+        if getattr(self, '_obstacle_arr', None) is None or len(self._obstacle_arr) != len(self.obstacle_list):
+            self._obstacle_arr = np.asarray(self.obstacle_list, dtype=float)   # vectorised, built once
+        d2 = (self._obstacle_arr[:, 0] - x) ** 2 + (self._obstacle_arr[:, 1] - y) ** 2
+        return bool(np.min(d2) < threshold ** 2)
     
     def parking(self, state):
         # A simple practice parking behavior: turning left and stay aligned with the wall
