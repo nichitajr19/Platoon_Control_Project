@@ -25,3 +25,8 @@ site/
 
 
 
+
+# colcon output inside analysis/ (built there by mistake)
+src/my_examples/analysis/build/
+src/my_examples/analysis/install/
+src/my_examples/analysis/log/
