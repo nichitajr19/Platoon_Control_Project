@@ -14,7 +14,7 @@ from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import String, Float32, Float64, Empty
 from visualization_msgs.msg import Marker
 from rclpy.qos import QoSProfile, DurabilityPolicy
-from my_examples.path_utils import fillet_path, cross_track_error, distance_along_path
+from my_examples.path_utils import fillet_path, circle_path, cross_track_error, distance_along_path
 from my_examples.controllers.speed_planner import SpeedPlanner
 
 
@@ -66,6 +66,8 @@ class static_path_follower(rx.Node):
     DELTA_TIME = 0.1
 
     points = rx.Parameter([-2.3, -7.1, 10.5, 11.7, 5.7, 15.0, -7.3, -4.3])
+    ring = rx.Parameter([0.0, 0.0, 0.0])   # [cx, cy, radius]: radius > 0 = drive on this circle (ccw) instead of `points`
+    map_obstacle_stop = rx.Parameter(True)  # stop when the car is < 0.3 m from an occupied cell of /map
     target_velocity = rx.Parameter(1.2)
     fillet_radius = rx.Parameter(0.8)
     real_ld = rx.Parameter(False)
@@ -153,7 +155,14 @@ class static_path_follower(rx.Node):
         """
         # Convert parameter to numerical list
         self._points = np.array(self.points).reshape(-1, 2).tolist()
-        self.ref_path = fillet_path(self._points, float(self.fillet_radius))
+        cx, cy, radius = (float(v) for v in self.ring)
+        if radius > 0.0:
+            self.ref_path = circle_path(cx, cy, radius)
+            self._points = [[cx + radius, cy]]       # only used for the goal marker
+            self.get_logger().info(f"ring road: centre ({cx:.2f}, {cy:.2f}), radius {radius:.2f} m, "
+                                   f"length {2 * np.pi * radius:.1f} m")
+        else:
+            self.ref_path = fillet_path(self._points, float(self.fillet_radius))
         self.ref_pub = self.create_publisher(Path, 'fillet_path', 10)
 
         self.controller = PurePursuitController()
@@ -192,6 +201,11 @@ class static_path_follower(rx.Node):
 
         self.err_pub = self.create_publisher(Float64, 'tracking_error', 10)
 
+        # runtime speed change (disturbances): Float32 on <ns>/set_speed, >= 0 = new speed
+        # command [m/s], < 0 = back to target_velocity. See scripts/set_speed.py.
+        self.speed_override = None
+        self.create_subscription(Float32, 'set_speed', self.on_set_speed, 10)
+
         # Vehicle body + name on ONE global topic, shared by all vehicles (ns = vehicle name),
         # so Foxglove shows every SVEA by enabling only /vehicle_markers.
         self.vehicle_name = self.get_namespace().strip('/') or 'self'
@@ -214,6 +228,11 @@ class static_path_follower(rx.Node):
             self.obstacle_list = []
 
         self.create_timer(self.DELTA_TIME, self.loop)
+
+    def on_set_speed(self, msg):
+        self.speed_override = None if msg.data < 0 else float(msg.data)
+        self.get_logger().info("speed back to target_velocity" if self.speed_override is None
+                               else f"speed set to {self.speed_override:.2f} m/s")
 
     def on_go(self, _msg):
         self.started = True
@@ -243,8 +262,11 @@ class static_path_follower(rx.Node):
         if self.speed_mode == 'min_time':
             self.controller.target_velocity = self.planner.target(
                 vel, list(zip(ds, self.light_states, self.light_times)))
+            if self.speed_override is not None:
+                self.controller.target_velocity = min(self.controller.target_velocity, self.speed_override)
         else:
-            self.controller.target_velocity = self.target_velocity
+            self.controller.target_velocity = (self.target_velocity if self.speed_override is None
+                                               else self.speed_override)
 
         # the velocity of the controller (PI around controller.target_velocity) is the one sent:
         # before, a final `velocity = self.target_velocity` discarded it and min_time had no effect
@@ -255,7 +277,7 @@ class static_path_follower(rx.Node):
         if self.speed_mode == 'constant' and self.red_light_ahead(ds):
             velocity = 0.0
 
-        if self.obstacle_avoidance(x, y, threshold=0.3):
+        if self.map_obstacle_stop and self.obstacle_avoidance(x, y, threshold=0.3):
             velocity = 0.0
             self.get_logger().warn("Obstacle detected! Stopping.")
         self.actuation.send_control(steering, velocity)

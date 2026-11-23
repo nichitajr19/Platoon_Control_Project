@@ -60,6 +60,18 @@ class acc_estimator(rx.Node):
         self.speed_pub.publish(Float32(data=float(self.v_f)))
 
 
+    def run(self):
+        """Spin with rclpy's EventsExecutor (much less CPU per message: matters with
+        5-7 simulated cars on one PC); the default executor if it is not available."""
+        try:
+            from rclpy.experimental import EventsExecutor
+        except ImportError:
+            return super().run()
+        ex = EventsExecutor()
+        ex.add_node(self)
+        ex.spin()
+
+
 if __name__ == '__main__':
     acc_estimator.main()
 

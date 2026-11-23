@@ -8,11 +8,13 @@ from svea_core.interfaces import ActuationInterface, ShowMarker, ShowPath
 from svea_core import rosonic as rx
 
 from my_examples.speed_map import SpeedMap
+from my_examples.path_utils import circle_path
 
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path
 from geometry_msgs.msg import PoseStamped, Twist
 from std_msgs.msg import String, Float32, Float64, Empty, Bool
+from visualization_msgs.msg import Marker
 from rclpy.qos import QoSProfile, DurabilityPolicy
 
 
@@ -149,6 +151,20 @@ class static_path_follower(rx.Node):
     follow_mode = rx.Parameter(False)   # If true, the robot will follow the other robot in front of it, otherwise it will follow the path defined by points.
     calibrated_speed = rx.Parameter(True)  # If true, the robot will use the calibrated speed map to convert velocity to command, otherwise it will use the raw velocity as command.
 
+    # --- N vehicles (platoon / ring road). The defaults keep the original 2-car setup.
+    # Leader data, written by v2v_receiver.py. Relative names (no leading '/') are
+    # resolved in the namespace of the car, e.g. leader/pose -> /svea_c/leader/pose.
+    leader_pose_topic = rx.Parameter('/svea_b/leader/pose')
+    leader_vel_topic = rx.Parameter('/svea_b/leader/velocity')
+    leader_acc_topic = rx.Parameter('/svea_b/leader/acc')
+    link_ok_topic = rx.Parameter('/v2v_link_monitor/link_ok')
+    gap_mode = rx.Parameter('euclidean')     # euclidean: straight line | path: arc length along the path, forward
+    time_gap = rx.Parameter(1.5)             # [s] IDM desired time gap T to the car in front
+    car_length = rx.Parameter(0.0)           # [m] subtracted from the centre distance: the IDM gap is bumper to bumper
+    use_lights = rx.Parameter(True)          # False: ignore the traffic lights (no light = red otherwise)
+    ring = rx.Parameter([0.0, 0.0, 0.0])     # [cx, cy, radius]: radius > 0 = drive on this circle (ccw) instead of `points`
+    map_obstacle_stop = rx.Parameter(True)   # stop when the car is < 0.3 m from an occupied cell of /map
+
     # Interfaces
     
     actuation = ActuationInterface()
@@ -213,7 +229,17 @@ class static_path_follower(rx.Node):
         """
         # Convert parameter to numerical list
         self._points = np.array(self.points).reshape(-1, 2).tolist()
-        self.ref_path = fillet_path(self._points, float(self.fillet_radius))
+        cx, cy, radius = (float(v) for v in self.ring)
+        if radius > 0:
+            self.ref_path = circle_path(cx, cy, radius)
+            self._points = self.ref_path[::max(1, len(self.ref_path) // 4)].tolist()
+            self.get_logger().info(f"ring road: centre ({cx:.2f}, {cy:.2f}), radius {radius:.2f} m")
+        else:
+            self.ref_path = fillet_path(self._points, float(self.fillet_radius))
+        # arc length of every path point, for the gap along the path
+        seg = np.hypot(*np.diff(self.ref_path, axis=0, append=self.ref_path[:1]).T)
+        self.path_s = np.concatenate(([0.0], np.cumsum(seg)))[:-1]
+        self.path_length = float(seg.sum())
         self.ref_pub = self.create_publisher(Path, 'fillet_path', 10)
 
         self.controller = PurePursuitController()
@@ -267,10 +293,36 @@ class static_path_follower(rx.Node):
             self.robot_in_front_pos = None  # Initialize position of the robot in front
             self.robot_in_front_vel = 0.0                   # Initialize velocity of the robot in front
             self.robot_in_front_acc = 0.0                   # Initialize acceleration of the robot in front
+            self.create_subscription(PoseStamped, self.leader_pose_topic, self.pose_callback, 10)
+            self.create_subscription(Twist, self.leader_vel_topic, self.velocity_callback, 10)
+            self.create_subscription(Float32, self.leader_acc_topic, self.acceleration_callback, 10)
+            self.create_subscription(Bool, self.link_ok_topic, self.v2v_link_callback, 10)
+            self.get_logger().info(f"follow mode: leader {self.leader_pose_topic}, link {self.link_ok_topic}, "
+                                   f"gap {self.gap_mode}, car length {float(self.car_length):.2f} m")
+
+        # runtime speed change (disturbance): Float32 on <ns>/set_speed, >= 0 = speed cap [m/s]
+        # (real speed if calibrated_speed), < 0 = back to target_velocity. See scripts/set_speed.py.
+        self.speed_override = None
+        self.create_subscription(Float32, 'set_speed', self.on_set_speed, 10)
+        # IDM gap actually used [m] (bumper to bumper), for the metrics; -1 = no leader
+        self.gap_pub = self.create_publisher(Float32, 'idm/gap', 10)
+        self.gap = -1.0
+        # active speed cap from set_speed [m/s], -1 = none (to see the disturbance in the bags)
+        self.cap_pub = self.create_publisher(Float32, 'idm/speed_cap', 10)
+        # desired speed of the controller [m/s], before the speed map (the command is speed_map(v_des))
+        self.vdes_pub = self.create_publisher(Float32, 'idm/v_des', 10)
+        # car body + name on one topic shared by all cars (Foxglove: enable /vehicle_markers)
+        self.vehicle_name = self.get_namespace().strip('/') or 'self'
+        self.vehicle_marker_pub = self.create_publisher(Marker, '/vehicle_markers', 10)
 
         self.create_timer(self.DELTA_TIME, self.loop)
 
 
+
+    def on_set_speed(self, msg):
+        self.speed_override = None if msg.data < 0 else float(msg.data)
+        self.get_logger().info("speed back to target_velocity" if self.speed_override is None
+                               else f"speed capped at {self.speed_override:.2f} m/s")
 
     def on_go(self, _msg):
         self.started = True
@@ -325,7 +377,6 @@ class static_path_follower(rx.Node):
         self.traffic_light_time_left_b = msg.data
         # self.get_logger().info(f"Time left until traffic light changes: {self.traffic_light_time_left_b}")
 
-    @rx.Subscriber(PoseStamped, "/svea_b/leader/pose")
     def pose_callback(self, msg):
             """
             Callback function for the pose subscriber. It updates the position of the
@@ -334,7 +385,6 @@ class static_path_follower(rx.Node):
             self.robot_in_front_pos = np.array([msg.pose.position.x, msg.pose.position.y])
             # self.get_logger().info(f"Position of robot in front: {self.robot_in_front_pos}")
 
-    @rx.Subscriber(Twist, "/svea_b/leader/velocity")
     def velocity_callback(self, msg):
             """
             Callback function for the velocity subscriber. It updates the velocity of the
@@ -343,7 +393,6 @@ class static_path_follower(rx.Node):
             self.robot_in_front_vel = msg.linear.x
             # self.get_logger().info(f"Velocity of robot in front: {self.robot_in_front_vel}")
 
-    @rx.Subscriber(Float32, "/svea_b/leader/acc")
     def acceleration_callback(self, msg):
             """
             Callback function for the acceleration subscriber. It updates the acceleration of the
@@ -353,7 +402,6 @@ class static_path_follower(rx.Node):
             # self.get_logger().info("Acceleration received.")
             # self.get_logger().info(f"Acceleration of robot in front: {self.robot_in_front_acc}")
 
-    @rx.Subscriber(Bool, "/v2v_link_monitor/link_ok")
     def v2v_link_callback(self, msg):
             """
             Callback function for the V2V link status subscriber. It updates the link status based on the received message.
@@ -376,10 +424,14 @@ class static_path_follower(rx.Node):
             return
 
         state = self.localizer.get_state()
-        x, y, _, _ = state
+        x, y, yaw, _ = state
+        self.publish_vehicle_marker(x, y, yaw)
         steering, _ = self.controller.compute_control(state)
 
-        velocity_light = self.velocity_control(self.strategy, x, y, None, None, None)  # For now, we don't consider the robot in front for traffic light control
+        if self.use_lights:
+            velocity_light = self.velocity_control(self.strategy, x, y, None, None, None)
+        else:
+            velocity_light = self.target_velocity  # For now, we don't consider the robot in front for traffic light control
 
         if self.follow_mode:
             if self.robot_in_front_pos is None:
@@ -391,8 +443,10 @@ class static_path_follower(rx.Node):
             velocity_follow = self.target_velocity
         
         velocity = min(velocity_light, velocity_follow)
+        if self.speed_override is not None:
+            velocity = min(velocity, self.speed_override)
 
-        if self.obstacle_avoidance(x, y, threshold=0.3):
+        if self.map_obstacle_stop and self.obstacle_avoidance(x, y, threshold=0.3):
             velocity = 0.0
             self.get_logger().warn("Obstacle detected! Stopping.")
 
@@ -408,10 +462,15 @@ class static_path_follower(rx.Node):
         #         f"velocity_follow={velocity_follow:.3f}"
         #     )
 
-        velocity = self.speed_map.command(velocity) if self.calibrated_speed else velocity
-
-        self.actuation.send_control(steering, velocity)
+        # the IDM integrates the desired SPEED: remember it before the conversion to a command
         self.last_velocity = velocity
+        command = self.speed_map.command(velocity) if self.calibrated_speed else velocity
+
+        self.actuation.send_control(steering, command)
+        if self.follow_mode:
+            self.gap_pub.publish(Float32(data=float(self.gap)))
+        self.vdes_pub.publish(Float32(data=float(velocity)))
+        self.cap_pub.publish(Float32(data=-1.0 if self.speed_override is None else self.speed_override))
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
 
@@ -464,12 +523,13 @@ class static_path_follower(rx.Node):
             desired_velocity = self.target_velocity
             safe_distance = 0.5  # Minimum safe distance to the robot in front
             working_distance = 5.0  # Distance within which the vehicle starts to decelerate for the robot in front
-            reaction_time = 1.5  # Time to react to the robot in front
+            reaction_time = float(self.time_gap)  # desired time gap T to the robot in front
             b = 1.0  # Comfortable deceleration 
 
             first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
             
-            distance_to_robot = np.linalg.norm(np.array([x, y]) - np.array([x_front, y_front]))
+            distance_to_robot = self.gap_to(x, y, x_front, y_front)
+            self.gap = distance_to_robot
 
             if distance_to_robot < working_distance:
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity * (self.last_velocity - v_front)) / (2 * np.sqrt(acceleration * b))
@@ -483,6 +543,55 @@ class static_path_follower(rx.Node):
             
         return velocity
             
+    def gap_to(self, x, y, x_front, y_front):
+        """Bumper-to-bumper distance to the car in front [m]."""
+        if self.gap_mode == 'path':
+            d = (self.arc_length(x_front, y_front) - self.arc_length(x, y)) % self.path_length
+        else:
+            d = float(np.hypot(x - x_front, y - y_front))
+        return max(d - float(self.car_length), 0.0)
+
+    def publish_vehicle_marker(self, x, y, yaw):
+        """Publish an oriented box (the car) and a text label on /vehicle_markers."""
+        stamp = self.get_clock().now().to_msg()
+        for marker_id, shape in ((0, Marker.CUBE), (1, Marker.TEXT_VIEW_FACING)):
+            m = Marker()
+            m.header.frame_id = 'map'
+            m.header.stamp = stamp
+            m.ns = self.vehicle_name
+            m.id = marker_id
+            m.type = shape
+            m.action = Marker.ADD
+            m.pose.position.x = float(x)
+            m.pose.position.y = float(y)
+            m.pose.orientation.z = float(np.sin(yaw / 2))
+            m.pose.orientation.w = float(np.cos(yaw / 2))
+            m.color.r, m.color.g, m.color.b, m.color.a = 1.0, 0.3, 0.1, 1.0
+            if shape == Marker.CUBE:
+                m.pose.position.z = 0.1
+                m.scale.x, m.scale.y, m.scale.z = 0.5, 0.25, 0.2      # ~SVEA size [m]
+            else:
+                m.pose.position.z = 0.6
+                m.scale.z = 0.3                                       # text height [m]
+                m.color.r, m.color.g, m.color.b = 1.0, 1.0, 1.0
+                m.text = self.vehicle_name
+            self.vehicle_marker_pub.publish(m)
+
+    def arc_length(self, x, y):
+        """Arc length [m] along ref_path of the projection of (x, y): continuous, not
+        rounded to the 0.1 m spacing of the path points."""
+        path, n = self.ref_path, len(self.ref_path)
+        i = int(np.argmin(np.hypot(path[:, 0] - x, path[:, 1] - y)))
+        best = None
+        for a in (i - 1, i):                     # the two segments around the nearest point
+            p0, p1 = path[a % n], path[(a + 1) % n]
+            seg = p1 - p0
+            f = float(np.clip(((x - p0[0]) * seg[0] + (y - p0[1]) * seg[1]) / max(seg @ seg, 1e-12), 0, 1))
+            dist = np.hypot(x - p0[0] - f * seg[0], y - p0[1] - f * seg[1])
+            if best is None or dist < best[0]:
+                best = (dist, self.path_s[a % n] + f * np.hypot(*seg))
+        return best[1] % self.path_length
+
     def tracking_error(self, x, y):
         return cross_track_error(self.ref_path, x, y)
 
@@ -530,6 +639,18 @@ class static_path_follower(rx.Node):
                 self.get_logger().info("Parking complete.")
                 self.actuation.send_control(0.0, 0.0)  # Stop the vehicle
                 break
+
+
+    def run(self):
+        """Spin with rclpy's EventsExecutor (much less CPU per message: matters with
+        5-7 simulated cars on one PC); the default executor if it is not available."""
+        try:
+            from rclpy.experimental import EventsExecutor
+        except ImportError:
+            return super().run()
+        ex = EventsExecutor()
+        ex.add_node(self)
+        ex.spin()
 
 
 if __name__ == '__main__':

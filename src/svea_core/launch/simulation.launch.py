@@ -47,6 +47,11 @@ def main(
     odom_frame: str = '{name}/odom',
     base_frame: str = '{name}/base_link',
     use_lidar: bool = True,
+    # Longitudinal actuation of the simulated car (see sim_svea.py)
+    actuation_model: str = 'ideal',   # ideal | real (identified dead time and lag)
+    dead_time: float = -1.0,          # [s] overrides when >= 0
+    dead_time_still: float = -1.0,
+    speed_tau: float = -1.0,
 ):
     bl = BetterLaunch()
     use_lidar = str(use_lidar).lower() in ("true", "1", "yes")
@@ -66,7 +71,11 @@ def main(
                             initial_pose_a=initial_pose_a,
                             map_frame=map_frame,
                             odom_frame=odom_frame,
-                            base_frame=base_frame))
+                            base_frame=base_frame,
+                            actuation_model=str(actuation_model),
+                            dead_time=float(dead_time),
+                            dead_time_still=float(dead_time_still),
+                            speed_tau=float(speed_tau)))
 
         if OBSTACLES and use_lidar:
             # Start simulated LiDAR

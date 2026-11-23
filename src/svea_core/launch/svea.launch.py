@@ -28,6 +28,11 @@ def main(
     rtk_baud: int = 115200,
     rtk_username: str = '',
     rtk_password: str = '',
+    ## Simulated actuation (sim only, see sim_svea.py)
+    actuation_model: str = 'ideal',   # ideal | real
+    dead_time: float = -1.0,
+    dead_time_still: float = -1.0,
+    speed_tau: float = -1.0,
     ## External Communication
     use_zenoh: bool = False,
     ## Foxglove
@@ -65,7 +70,11 @@ def main(
                    initial_pose_x=initial_pose_x,
                    initial_pose_y=initial_pose_y,
                    initial_pose_a=initial_pose_a,
-                   use_lidar=use_lidar)
+                   use_lidar=use_lidar,
+                   actuation_model=actuation_model,
+                   dead_time=dead_time,
+                   dead_time_still=dead_time_still,
+                   speed_tau=speed_tau)
 
     else:
 

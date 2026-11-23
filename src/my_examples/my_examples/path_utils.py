@@ -36,6 +36,16 @@ def fillet_path(waypoints, radius, step=0.1):
     return np.array(pts)
 
 
+def circle_path(cx, cy, radius, step=0.1):
+    """Closed circle (ring road), counter-clockwise, points every `step` m.
+
+    Same format as fillet_path: the last point is not repeated.
+    """
+    n = max(8, int(round(2 * np.pi * radius / step)))
+    ang = np.linspace(0.0, 2 * np.pi, n, endpoint=False)
+    return np.stack([cx + radius * np.cos(ang), cy + radius * np.sin(ang)], axis=1)
+
+
 def cross_track_error(path, x, y):
     """Distanza con segno [m] da (x, y) alla polilinea chiusa `path` (positivo = a sinistra)."""
     d = np.hypot(path[:, 0] - x, path[:, 1] - y)

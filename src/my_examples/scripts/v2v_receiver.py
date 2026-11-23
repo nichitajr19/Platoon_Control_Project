@@ -9,6 +9,10 @@ and republishes it with the types the follower (IDM, v2v_link_monitor) already u
               -> out_vel_topic   geometry_msgs/Twist        (linear.x = velocity)
               -> out_acc_topic   std_msgs/Float32
 
+`leader_id`: with several cars on the same JSON topic, keep only the messages whose
+vehicle_id is this one ('' = keep all, the original 2-car behaviour). The output topics
+can be relative (e.g. leader/pose): they are then in the namespace of the follower.
+
 Invalid messages (not JSON, missing field, NaN/inf) are rejected and nothing is published,
 so the link monitor sees them as lost messages. Duplicated `seq` are dropped.
 
@@ -57,6 +61,7 @@ class V2VReceiver(Node):
         self.declare_parameter('out_acc_topic', '/svea_b/leader/acc')                       # MUST BE THE SAME OF IDM
         self.declare_parameter('frame_id', 'map')                           # agreed with the other teams
         self.declare_parameter('max_age', -1.0)    # [s]; <= 0 disables the age check
+        self.declare_parameter('leader_id', '')    # keep only this vehicle_id; '' = all
 
         json_topic = self.get_parameter('json_topic').value
         out_pose = self.get_parameter('out_pose_topic').value
@@ -64,6 +69,7 @@ class V2VReceiver(Node):
         out_acc = self.get_parameter('out_acc_topic').value
         self.frame_id = self.get_parameter('frame_id').value
         self.max_age = float(self.get_parameter('max_age').value)
+        self.leader_id = str(self.get_parameter('leader_id').value)
 
         self.pose_pub = self.create_publisher(PoseStamped, out_pose, 10)
         self.vel_pub = self.create_publisher(Twist, out_vel, 10)
@@ -73,7 +79,8 @@ class V2VReceiver(Node):
         self.last_vehicle = None
         self.last_seq = None
 
-        self.get_logger().info(f'{json_topic} -> {out_pose}, {out_vel}, {out_acc}')
+        self.get_logger().info(f'{json_topic} [{self.leader_id or "any vehicle"}] -> '
+                               f'{self.pose_pub.topic_name}, {self.vel_pub.topic_name}, {self.acc_pub.topic_name}')
 
     def on_json(self, msg):
         try:
@@ -81,6 +88,9 @@ class V2VReceiver(Node):
         except ValueError as e:
             self.get_logger().warn(f'message rejected: {e}', throttle_duration_sec=2.0)
             return
+
+        if self.leader_id and d.get('vehicle_id') != self.leader_id:
+            return                                             # another car on the shared topic
 
         if self.max_age > 0.0 and time.time() - d['timestamp'] > self.max_age:
             self.get_logger().warn('message too old, dropped', throttle_duration_sec=2.0)

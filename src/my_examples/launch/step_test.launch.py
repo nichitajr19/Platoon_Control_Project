@@ -30,6 +30,10 @@ def main(
     allow_negative: bool = False, # brake program: let the negative command through
     wait_for_go: bool = True,
     start_test: bool = True,      # false: only the SVEA stack + acc_estimator (run step_test with ros2 run)
+    actuation_model: str = "ideal",   # sim only: ideal | real (identified dead time and lag)
+    dead_time: float = -1.0,          # sim only: overrides when >= 0
+    dead_time_still: float = -1.0,
+    speed_tau: float = -1.0,
 ):
     to_bool = lambda s: str(s).lower() in ("true", "1", "yes")
     is_sim = to_bool(is_sim)
@@ -55,7 +59,11 @@ def main(
                    use_map=False,
                    initial_pose_x=initial_pose_x,
                    initial_pose_y=initial_pose_y,
-                   initial_pose_a=initial_pose_a)
+                   initial_pose_a=initial_pose_a,
+                   actuation_model=actuation_model,
+                   dead_time=dead_time,
+                   dead_time_still=dead_time_still,
+                   speed_tau=speed_tau)
     else:
         bl.include("svea_core", "svea.launch.py",
                    is_sim=False,

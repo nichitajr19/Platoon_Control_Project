@@ -59,8 +59,10 @@ class V2VGate(Node):
         self.vehicle_id = self.get_parameter('vehicle_id').value
         self.map_frame = self.get_parameter('map_frame').value
 
-        self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # tf only when the odometry is not already in map (real car). In simulation the
+        # listener would receive the /tf of every car for nothing.
+        self.tf_buffer = None
+        self.tf_listener = None
 
         self.json_pub = self.create_publisher(String, json_topic, 10)
         self.state_pub = self.create_publisher(Bool, '~/dropping', 10)
@@ -96,6 +98,10 @@ class V2VGate(Node):
         ps.pose = odom.pose.pose
         if ps.header.frame_id == self.map_frame:
             return ps.pose
+        if self.tf_buffer is None:
+            self.tf_buffer = Buffer()
+            self.tf_listener = TransformListener(self.tf_buffer, self)
+            self.get_logger().info(f'odometry in {ps.header.frame_id}: converting to {self.map_frame} with tf')
         ps.header.stamp = Time().to_msg()        # stamp 0 = use the latest available transform
         try:
             return self.tf_buffer.transform(
