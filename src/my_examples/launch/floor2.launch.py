@@ -94,7 +94,7 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool):
                 "fillet_radius": p["fillet_radius"],
                 "real_ld": p["real_ld"],
                 "wait_for_go": p["wait_for_go"],
-                "strategy": "IDM" if leader else "minimum_time",
+                "strategy": "IDM" if leader else p["lead_strategy"],
                 "light_pos": p["light_pos"],
                 "light_names": p["light_names"],
                 "use_lights": p["use_lights"],
@@ -157,6 +157,7 @@ def main(
     follow: bool = False,             # sim: car following (IDM, static_path_follower_yuhao) with V2V
     idm_time_gap: float = 1.5,        # follow: IDM desired time gap T [s]
     idm_accel: float = 1.0,           # follow: IDM maximum acceleration a [m/s^2]
+    lead_strategy: str = "minimum_time",  # follow, loop: traffic-light strategy of the first car (minimum_time | IDM)
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -170,6 +171,7 @@ def main(
     follow = str(follow).lower() in ("true", "1", "yes")
     n_vehicles = max(1, int(n_vehicles))
     track = str(track).lower()
+    assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
     assert track in ("loop", "ring"), f"track must be 'loop' or 'ring', not {track!r}"
     on_ring = track == "ring"
     ring = [float(ring_center_x), float(ring_center_y), float(ring_radius) if on_ring else 0.0]
@@ -262,7 +264,7 @@ def main(
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
                         ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
-                        idm_accel=idm_accel),
+                        idm_accel=idm_accel, lead_strategy=lead_strategy),
                         use_acc_estimator)
                     continue
 
