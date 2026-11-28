@@ -71,7 +71,14 @@ each line is one car, and dark means slow: the wave travels backwards through th
 </p>
 
 With a lazy driver (IDM acceleration a = 0.5 m/s², time gap T = 1.0 s) the jam **never
-ends** (checked over 140 s). This is the baseline the MPC must beat.
+ends** (checked over 140 s). The same run over time: before the slowdown (red band) all cars
+drive at the same speed. Afterwards, each car keeps going from full speed to a stop and back.
+
+<p align="center">
+  <img src="team3_docs/ring_ghost_jam/ring_7_a05_T10_ghost_jam.png" width="800" alt="Speed and gap of each car over time: uniform flow, then a lasting stop-and-go oscillation">
+</p>
+
+This is the baseline the MPC must beat.
 
 | IDM baseline, 4 runs | before the disturbance | after (jam) |
 |---|---|---|
