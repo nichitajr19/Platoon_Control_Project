@@ -13,6 +13,9 @@ pillow # for coloring the markers
 
 # This is for MPC
 casadi==3.6.7
+# centralized ring MPC (src/my_examples/my_examples/ring_mpc.py), tested with 0.6.7
+scipy
+osqp<1
 
 # These are for RTK-GPS
 pyserial

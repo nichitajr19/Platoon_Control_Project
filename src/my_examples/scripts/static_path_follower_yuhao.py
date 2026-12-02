@@ -165,6 +165,11 @@ class static_path_follower(rx.Node):
     use_lights = rx.Parameter(True)          # False: ignore the traffic lights (no light = red otherwise)
     ring = rx.Parameter([0.0, 0.0, 0.0])     # [cx, cy, radius]: radius > 0 = drive on this circle (ccw) instead of `points`
     map_obstacle_stop = rx.Parameter(True)   # stop when the car is < 0.3 m from an occupied cell of /map
+    # speed of the car: 'idm' (the IDM above) | 'mpc' (desired speed from the centralized MPC,
+    # ring_mpc_node.py, on mpc_cmd_topic; older than mpc_timeout s -> back to the IDM)
+    speed_source = rx.Parameter('idm')
+    mpc_cmd_topic = rx.Parameter('mpc/cmd')  # std_msgs/Float32 [m/s], relative = in the car namespace
+    mpc_timeout = rx.Parameter(0.3)          # [s]
 
     # Interfaces
     
@@ -305,6 +310,15 @@ class static_path_follower(rx.Node):
         # (real speed if calibrated_speed), < 0 = back to target_velocity. See scripts/set_speed.py.
         self.speed_override = None
         self.create_subscription(Float32, 'set_speed', self.on_set_speed, 10)
+        # centralized MPC (speed_source = mpc): last command and when it arrived
+        assert self.speed_source in ('idm', 'mpc'), f"speed_source must be idm or mpc, not {self.speed_source!r}"
+        self.mpc_cmd = None
+        self.mpc_stamp = None
+        self.mpc_active = False
+        if self.speed_source == 'mpc':
+            self.create_subscription(Float32, self.mpc_cmd_topic, self.on_mpc_cmd, 10)
+            self.get_logger().info(f"speed from the MPC on {self.mpc_cmd_topic} "
+                                   f"(IDM if older than {float(self.mpc_timeout):.2f} s)")
         # IDM gap actually used [m] (bumper to bumper), for the metrics; -1 = no leader
         self.gap_pub = self.create_publisher(Float32, 'idm/gap', 10)
         self.gap = -1.0
@@ -324,6 +338,19 @@ class static_path_follower(rx.Node):
         self.speed_override = None if msg.data < 0 else float(msg.data)
         self.get_logger().info("speed back to target_velocity" if self.speed_override is None
                                else f"speed capped at {self.speed_override:.2f} m/s")
+
+    def on_mpc_cmd(self, msg):
+        self.mpc_cmd = float(msg.data)
+        self.mpc_stamp = self.get_clock().now()
+
+    def mpc_velocity(self):
+        """MPC command [m/s] if fresh, else None (the IDM drives). Logs every switch."""
+        fresh = (self.mpc_stamp is not None and
+                 (self.get_clock().now() - self.mpc_stamp).nanoseconds * 1e-9 < float(self.mpc_timeout))
+        if fresh != self.mpc_active:
+            self.mpc_active = fresh
+            self.get_logger().info("MPC drives" if fresh else "no MPC command: IDM drives")
+        return self.mpc_cmd if fresh else None
 
     def on_go(self, _msg):
         self.started = True
@@ -442,7 +469,12 @@ class static_path_follower(rx.Node):
                 velocity_follow = self.velocity_control("follow", x, y, x_front, y_front, self.robot_in_front_vel) 
         else:
             velocity_follow = self.target_velocity
-        
+
+        if self.speed_source == 'mpc':          # the MPC replaces the IDM while its command is fresh
+            v_mpc = self.mpc_velocity()
+            if v_mpc is not None:
+                velocity_follow = v_mpc
+
         velocity = min(velocity_light, velocity_follow)
         if self.speed_override is not None:
             velocity = min(velocity, self.speed_override)

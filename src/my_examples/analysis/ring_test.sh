@@ -20,7 +20,7 @@ ros2 daemon stop >/dev/null 2>&1
 
 cleanup() {
     pkill -INT -f "ros2 launch my_examples floor2" 2>/dev/null; sleep 4
-    pkill -9 -f "sim_svea.py|static_path_follower|acc_estimator.py|v2v_stack.py|map_server|static_transform_publisher|ros2 launch my_examples floor2" 2>/dev/null
+    pkill -9 -f "sim_svea.py|static_path_follower|acc_estimator.py|v2v_stack.py|ring_mpc_node.py|map_server|static_transform_publisher|ros2 launch my_examples floor2" 2>/dev/null
     sleep 1
 }
 trap cleanup EXIT
@@ -35,7 +35,7 @@ done
 echo "stack up after ${i} s"; sleep 3
 
 timeout -s INT -k 5 $((T_DIST + DUR + T_AFTER + 5)) ros2 bag record -s mcap -o "$BAGS/$NAME" \
-    -e '/svea_[a-z]/(odometry/local|idm/.*|v2v_link_monitor/link_ok)' > "$LOG/bag.log" 2>&1 &
+    -e '/svea_[a-z]/(odometry/local|idm/.*|v2v_link_monitor/link_ok|mpc/cmd)|/mpc/.*' > "$LOG/bag.log" 2>&1 &
 REC=$!
 sleep 2
 # disturbance node started now (DDS discovery burst at the start, not during the test)

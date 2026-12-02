@@ -111,6 +111,7 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool):
                 "idm_accel": p["idm_accel"],
                 "ring": p["ring"],
                 "map_obstacle_stop": p["map_obstacle_stop"],
+                "speed_source": "mpc" if p["mpc"] else "idm",
             })
     if use_acc_estimator:
         bl.node("my_examples", "acc_estimator.py", name="acc_estimator", params={'cutoff_hz': 1.0})
@@ -158,6 +159,11 @@ def main(
     idm_time_gap: float = 1.5,        # follow: IDM desired time gap T [s]
     idm_accel: float = 1.0,           # follow: IDM maximum acceleration a [m/s^2]
     lead_strategy: str = "minimum_time",  # follow, loop: traffic-light strategy of the first car (minimum_time | IDM)
+    mpc: bool = False,                # follow + ring: centralized MPC (ring_mpc_node.py) drives all the cars, IDM as fallback
+    mpc_enabled: bool = True,         # mpc: False = start with the IDM, switch on with /mpc/enable
+    mpc_v_ref: float = 1.2,           # mpc: cruise speed [m/s]
+    mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
+    mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -169,11 +175,14 @@ def main(
     use_acc_estimator = str(use_acc_estimator).lower() in ("true", "1", "yes")
     use_lidar = str(use_lidar).lower() in ("true", "1", "yes")
     follow = str(follow).lower() in ("true", "1", "yes")
+    mpc = str(mpc).lower() in ("true", "1", "yes")
+    mpc_enabled = str(mpc_enabled).lower() in ("true", "1", "yes")
     n_vehicles = max(1, int(n_vehicles))
     track = str(track).lower()
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
     assert track in ("loop", "ring"), f"track must be 'loop' or 'ring', not {track!r}"
     on_ring = track == "ring"
+    assert not mpc or (follow and on_ring and is_sim), "mpc:=true needs follow:=true track:=ring (sim)"
     ring = [float(ring_center_x), float(ring_center_y), float(ring_radius) if on_ring else 0.0]
     if on_ring:
         # the lights stand on the loop, not on the ring: a red light would stop the cars
@@ -264,7 +273,7 @@ def main(
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
                         ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
-                        idm_accel=idm_accel, lead_strategy=lead_strategy),
+                        idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc),
                         use_acc_estimator)
                     continue
 
@@ -289,6 +298,19 @@ def main(
                     bl.node("my_examples", "acc_estimator.py",
                             name="acc_estimator",
                             params={'cutoff_hz': 1.0})
+
+    # Centralized MPC of the ring: reads the V2V JSON of all the cars, sends /<car>/mpc/cmd
+    if is_sim and mpc:
+        bl.node("my_examples", "ring_mpc_node.py", name="ring_mpc",
+                params={"vehicles": names,
+                        "json_topic": V2V_TOPIC,
+                        "ring": ring,
+                        "car_length": SVEA_LENGTH,
+                        "wait_for_go": wait_for_go,
+                        "enabled": mpc_enabled,
+                        "v_ref": float(mpc_v_ref),
+                        "horizon": int(mpc_horizon),
+                        "latency": float(mpc_latency)})
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:

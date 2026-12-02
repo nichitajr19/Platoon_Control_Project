@@ -31,8 +31,11 @@ def read(path):
     data = defaultdict(list)
     while r.has_next():
         topic, raw, t = r.read_next()
+        match = re.match(r'/(svea_\w)/(.*)', topic)
+        if match is None:                     # e.g. /mpc/* (ring_mpc_node.py)
+            continue
         m = deserialize_message(raw, get_message(types[topic]))
-        car, kind = re.match(r'/(svea_\w)/(.*)', topic).groups()
+        car, kind = match.groups()
         t = t * 1e-9
         if kind == 'odometry/local':
             data[(car, 'v')].append((t, m.twist.twist.linear.x))
