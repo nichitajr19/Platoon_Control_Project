@@ -41,6 +41,12 @@ sudo fleetmq start stream
 sudo fleetmq status          # stream, access, intelligence: Up
 ```
 
+With `remote_v2v_topic` set, the launch also starts `ros_fmq_bridge` (`bridge_node`, already in
+the container). The FleetMQ `stream` container only moves the data between the PCs (on ZMQ
+ports); the bridge turns it into ROS topics, on **both** PCs: it sends this PC's topic and
+publishes the other one. It reads the topics from the web app config at startup, so restart the
+launch after changing the config. Alone: `ros2 run ros_fmq_bridge bridge_node`.
+
 FleetMQ runs next to the container, with host network. Both of them must use the same
 `ROS_DOMAIN_ID`: leave it unset (0) unless you know that FleetMQ uses another one.
 

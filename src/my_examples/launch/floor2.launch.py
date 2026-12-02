@@ -358,6 +358,12 @@ def main(
                        pos_y=LIGHT_POS[2 * i + 1])
 
 
+    # FleetMQ <-> ROS 2 bridge (ros_fmq_bridge, in the container). It reads the topics from this
+    # device's config in the FleetMQ web app (SDK - ROS): it sends v2v_topic and publishes
+    # remote_v2v_topic. Needs `sudo fleetmq start stream` on the host.
+    if remote_v2v_topic:
+        bl.node("ros_fmq_bridge", "bridge_node", name="fleetmq_bridge")
+
     # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
     if is_sim and follow and remote_v2v_topic:
         bl.node("my_examples", "v2v_markers.py", name="v2v_markers",
