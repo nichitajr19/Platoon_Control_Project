@@ -121,6 +121,7 @@ ros2 launch my_examples floor2.launch.py n_vehicles:=10 \
 | `use_acc_estimator` | `true` | one `acc_estimator` per car |
 | `use_lidar` | `true` | one `sim_lidar` per car (the follower does not use it) |
 | `use_foxglove` | `true` | start `foxglove_bridge` |
+| `vehicle_names` | `''` | car names, comma separated (e.g. `nichita_a,nichita_b`); sets `n_vehicles`. Cars on two PCs: see [fleetmq_two_pcs.md](fleetmq_two_pcs.md) |
 | `speed_mode`, `target_velocity`, ... | as before | same for every car |
 
 ### Ring road ("rotonda") for the ghost-jam demo

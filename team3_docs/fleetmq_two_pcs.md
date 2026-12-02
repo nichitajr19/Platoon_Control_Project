@@ -1,0 +1,104 @@
+# Cars on two PCs, connected with FleetMQ
+
+Two PCs, each one running its own simulation with 2 cars. The four cars drive on the same ring
+as one platoon: each car follows the one in front even when that car is on the other PC. On each
+PC Foxglove shows all 4 cars.
+
+Only the V2V JSON is sent between the PCs. Each PC publishes its own cars on its own topic,
+and FleetMQ carries that topic to the other PC:
+
+```
+PC nichita   nichita_a, nichita_b    publish  /nichita/v2v/state_json  --FleetMQ-->  PC stefano
+PC stefano  stefano_a, stefano_b  publish  /stefano/v2v/state_json --FleetMQ-->  PC nichita
+```
+
+Ring order: `nichita_a -> stefano_b`, `nichita_b -> nichita_a`, `stefano_a -> nichita_b`,
+`stefano_b -> stefano_a` (car -> the car it follows).
+
+## 1. FleetMQ (once)
+
+On each PC, install FleetMQ **inside WSL**, not on Windows. The ROS 2 container uses the WSL
+network, so an agent on Windows does not see the topics.
+
+```bash
+curl -fsSL https://api.fleetmq.io/install/<token> | sudo sh   # command from the dashboard
+sudo fleetmq start access intelligence     # without systemd in WSL: again after every WSL restart
+```
+
+Dashboard: create **one** config with both PCs as machines (same structure as the team3/team4
+test):
+
+| Machine | Publishes topic | Type | Subscribers |
+|---|---|---|---|
+| PC nichita | `nichita/v2v/state_json` | SDK - ROS | PC stefano |
+| PC stefano | `stefano/v2v/state_json` | SDK - ROS | PC nichita |
+
+Then on **both** PCs:
+
+```bash
+sudo fleetmq config set <config name>
+sudo fleetmq start stream
+sudo fleetmq status          # stream, access, intelligence: Up
+```
+
+FleetMQ runs next to the container, with host network. Both of them must use the same
+`ROS_DOMAIN_ID`: leave it unset (0) unless you know that FleetMQ uses another one.
+
+## 2. Launch
+
+Pull and build in the container (`colcon build --packages-select my_examples`), set the DDS
+variables of [multi_vehicle_sim.md](multi_vehicle_sim.md) section 2, then:
+
+```bash
+# PC nichita
+ros2 launch my_examples floor2.launch.py track:=ring follow:=true wait_for_go:=true \
+    use_lidar:=false use_acc_estimator:=false \
+    vehicle_names:=nichita_a,nichita_b total_slots:=4 first_slot:=0 \
+    v2v_topic:=/nichita/v2v/state_json remote_v2v_topic:=/stefano/v2v/state_json \
+    first_leader:=stefano_b
+
+# PC stefano
+ros2 launch my_examples floor2.launch.py track:=ring follow:=true wait_for_go:=true \
+    use_lidar:=false use_acc_estimator:=false \
+    vehicle_names:=stefano_a,stefano_b total_slots:=4 first_slot:=2 \
+    v2v_topic:=/stefano/v2v/state_json remote_v2v_topic:=/nichita/v2v/state_json \
+    first_leader:=nichita_b
+```
+
+Start: on each PC, `ros2 run my_examples go.py 2` (the two PCs within a few seconds of each
+other).
+
+| Argument | Meaning |
+|---|---|
+| `vehicle_names` | names of this PC's cars, comma separated. Must differ from the other PC's (they are the `vehicle_id` in the JSON) |
+| `total_slots` | cars on all PCs together: the ring spacing is computed for this many |
+| `first_slot` | first slot of this PC: 0 on the first PC, 2 on the second (after its 2 cars) |
+| `v2v_topic` | JSON topic of this PC's cars (sent by FleetMQ) |
+| `remote_v2v_topic` | JSON topic of the other PC's cars (received from FleetMQ) |
+| `first_leader` | car of the other PC that this PC's first car follows. Leave it out and the first car leads alone |
+
+Defaults (`vehicle_names` empty, `total_slots` 0, `v2v_topic` `/team3/v2v/state_json`) give the
+old behaviour on one PC.
+
+## 3. Foxglove
+
+With `remote_v2v_topic` set, the launch also starts `v2v_markers.py`. It draws every car seen
+on the two JSON topics on `/v2v/markers`, in the `map` frame: the cars of this PC in blue, those
+of the other PC in orange, each one labelled with its name and speed. In the Foxglove 3D panel,
+enable the topic `/v2v/markers`.
+
+## 4. Checks
+
+```bash
+ros2 topic hz /nichita/v2v/state_json     # 20 Hz: 2 cars x 10 Hz, local
+ros2 topic hz /stefano/v2v/state_json    # 20 Hz if FleetMQ delivers the other PC's cars
+ros2 topic echo /nichita_a/v2v_link_monitor/link_ok   # true = the remote leader arrives in time
+```
+
+- **No remote topic:** check `sudo fleetmq status` (stream must be Up) and `sudo fleetmq logs stream`.
+  Also check that the topic names in the config match these, without the leading `/`.
+- **`link_ok` false / the car stops:** the link monitor declares the link lost after 0.5 s
+  without messages. If FleetMQ is slower than that, raise `timeout` in `add_car_following`
+  (floor2.launch.py).
+- **Car followed is too close or too far at the start:** the two simulations start when each
+  PC runs `go.py`. Run both at about the same time.

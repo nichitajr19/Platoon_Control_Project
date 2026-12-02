@@ -62,8 +62,12 @@ class V2VReceiver(Node):
         self.declare_parameter('frame_id', 'map')                           # agreed with the other teams
         self.declare_parameter('max_age', -1.0)    # [s]; <= 0 disables the age check
         self.declare_parameter('leader_id', '')    # keep only this vehicle_id; '' = all
+        # topic of the leader's JSON when it differs from json_topic (leader on another PC,
+        # carried by FleetMQ); '' = json_topic. In v2v_stack.py json_topic is also the topic
+        # the gate publishes on, so a remote leader needs this one.
+        self.declare_parameter('leader_json_topic', '')
 
-        json_topic = self.get_parameter('json_topic').value
+        json_topic = self.get_parameter('leader_json_topic').value or self.get_parameter('json_topic').value
         out_pose = self.get_parameter('out_pose_topic').value
         out_vel = self.get_parameter('out_vel_topic').value
         out_acc = self.get_parameter('out_acc_topic').value

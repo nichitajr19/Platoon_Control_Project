@@ -73,7 +73,13 @@ def poses_along_path(points: list, n: int) -> list:
             d -= length
     return poses
 
-def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool):
+def parse_names(text: str) -> list:
+    """'nichita_a, nichita_b' -> ['nichita_a', 'nichita_b'] ('' -> [])."""
+    return [n.strip() for n in str(text).split(",") if n.strip()]
+
+
+def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
+                      leader_topic: str = ""):
     """Nodes of one car, inside its namespace, for car following over V2V:
 
       v2v_gate          own state -> JSON on V2V_TOPIC (vehicle_id = name)
@@ -83,7 +89,9 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool):
       follower          static_path_follower_yuhao.py, IDM on the leader (no leader: drives alone)
 
     Only the JSON topic is shared between the cars, so a leader can also run on another
-    PC or be a real car, if a bridge (FleetMQ / Zenoh) carries V2V_TOPIC.
+    PC or be a real car, if a bridge (FleetMQ / Zenoh) carries the JSON topic.
+    leader_topic: JSON topic of the leader when it is not p["v2v_topic"] (leader on
+    another PC); '' = the leader is local.
     """
     bl.node("my_examples", "static_path_follower_yuhao.py",
             name="static_path_follower",
@@ -118,7 +126,8 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool):
     # gate + receiver + link monitor in one process (v2v_stack.py): fewer DDS participants
     params = {"in_topic": f"/{name}/odometry/local",
               "in_acc_topic": f"/{name}/estimated_acc" if use_acc_estimator else "",
-              "json_topic": V2V_TOPIC,
+              "json_topic": p["v2v_topic"],
+              "leader_json_topic": leader_topic,
               "vehicle_id": name,
               "leader_id": leader or "",
               "out_pose_topic": "leader/pose",
@@ -164,6 +173,13 @@ def main(
     mpc_v_ref: float = 1.2,           # mpc: cruise speed [m/s]
     mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
     mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
+    # --- cars split over several PCs (FleetMQ), see team3_docs/fleetmq_two_pcs.md
+    vehicle_names: str = "",          # sim: car names, comma separated ('' = svea_a, svea_b, ...); sets n_vehicles
+    total_slots: int = 0,             # sim: cars on ALL the PCs: the spacing is computed for this many (0 = n_vehicles)
+    first_slot: int = 0,              # sim: slot of this PC's first car (0 = first PC; 2 = after 2 cars of the other PC)
+    v2v_topic: str = V2V_TOPIC,       # follow: JSON topic this PC's cars publish on (one per PC with FleetMQ)
+    remote_v2v_topic: str = "",       # JSON topic of the other PC's cars (arriving through FleetMQ); '' = none
+    first_leader: str = "",           # follow: car of the other PC that this PC's first car follows ('' = none)
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -177,7 +193,17 @@ def main(
     follow = str(follow).lower() in ("true", "1", "yes")
     mpc = str(mpc).lower() in ("true", "1", "yes")
     mpc_enabled = str(mpc_enabled).lower() in ("true", "1", "yes")
+    names_arg = parse_names(vehicle_names)
+    if names_arg:
+        assert len(set(names_arg)) == len(names_arg), f"duplicated names in vehicle_names: {names_arg}"
+        n_vehicles = len(names_arg)
     n_vehicles = max(1, int(n_vehicles))
+    total_slots = int(total_slots) if int(total_slots) > 0 else n_vehicles
+    first_slot = int(first_slot)
+    assert 0 <= first_slot and first_slot + n_vehicles <= total_slots, \
+        f"cars in slots {first_slot}..{first_slot + n_vehicles - 1}, but total_slots is {total_slots}"
+    first_leader = str(first_leader).strip()
+    assert not first_leader or remote_v2v_topic, "first_leader needs remote_v2v_topic (its JSON topic)"
     track = str(track).lower()
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
     assert track in ("loop", "ring"), f"track must be 'loop' or 'ring', not {track!r}"
@@ -228,24 +254,33 @@ def main(
         # n_vehicles == 1: single svea_a at the given initial pose (original behaviour).
         # n_vehicles > 1: vehicles spread evenly along the closed path to avoid overlaps.
 
+        # total_slots / first_slot: with cars on two PCs, each PC takes its own slots of the
+        # same spacing, so the cars of the two simulations do not overlap.
+        names = names_arg or [vehicle_name(i) for i in range(n_vehicles)]
         if on_ring:
-            INITIAL_POSES = {vehicle_name(i): pose
-                             for i, pose in enumerate(poses_on_ring(*ring, n_vehicles))}
-        elif n_vehicles == 1:
-            INITIAL_POSES = {"svea_a": (initial_pose_x, initial_pose_y, initial_pose_a)}
+            slots = poses_on_ring(*ring, total_slots)
+        elif total_slots == 1:
+            slots = [(initial_pose_x, initial_pose_y, initial_pose_a)]
         else:
-            INITIAL_POSES = {vehicle_name(i): pose
-                             for i, pose in enumerate(poses_along_path(POINTS, n_vehicles))}
+            slots = poses_along_path(POINTS, total_slots)
+        INITIAL_POSES = dict(zip(names, slots[first_slot:first_slot + n_vehicles]))
 
         bl.node("nav2_map_server", "map_server",
                 name="map_server",
                 params=dict(yaml_filename=bl.find('svea_core', f"{MAP_NAME}.yaml"),
                             use_sim_time=False))
 
-        names = list(INITIAL_POSES)
+        def leader_and_topic(i: int):
+            """(leader, its JSON topic if remote else ''): the first car follows first_leader
+            (a car of the other PC) when given, the others the car before them."""
+            if i == 0 and first_leader:
+                return first_leader, remote_v2v_topic
+            # the local chain closes on itself only when the ring is all on this PC
+            return leader_of(names, i, on_ring and total_slots == n_vehicles), ""
+
         if follow:
             print("car following: " + ", ".join(
-                f"{n} -> {leader_of(names, i, on_ring) or 'leads'}" for i, n in enumerate(names)))
+                f"{n} -> {leader_and_topic(i)[0] or 'leads'}" for i, n in enumerate(names)))
 
         for i, (name, (init_x, init_y, init_a)) in enumerate(INITIAL_POSES.items()):
             
@@ -268,13 +303,15 @@ def main(
             with bl.group(name):
 
                 if follow:
-                    add_car_following(bl, name, leader_of(names, i, on_ring), dict(
+                    leader, leader_topic = leader_and_topic(i)
+                    add_car_following(bl, name, leader, dict(
                         points=POINTS, is_sim=is_sim, target_velocity=target_velocity,
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
                         ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
-                        idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc),
-                        use_acc_estimator)
+                        idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc,
+                        v2v_topic=v2v_topic),
+                        use_acc_estimator, leader_topic)
                     continue
 
                 bl.node("my_examples", "static_path_follower.py",
@@ -303,7 +340,7 @@ def main(
     if is_sim and mpc:
         bl.node("my_examples", "ring_mpc_node.py", name="ring_mpc",
                 params={"vehicles": names,
-                        "json_topic": V2V_TOPIC,
+                        "json_topic": v2v_topic,
                         "ring": ring,
                         "car_length": SVEA_LENGTH,
                         "wait_for_go": wait_for_go,
@@ -320,6 +357,12 @@ def main(
                        pos_x=LIGHT_POS[2 * i],
                        pos_y=LIGHT_POS[2 * i + 1])
 
+
+    # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
+    if is_sim and follow and remote_v2v_topic:
+        bl.node("my_examples", "v2v_markers.py", name="v2v_markers",
+                params={"json_topics": [v2v_topic, remote_v2v_topic],
+                        "local_topic": v2v_topic})
 
     if use_foxglove:
         bl.include("foxglove_bridge", "foxglove_bridge_launch.xml")
