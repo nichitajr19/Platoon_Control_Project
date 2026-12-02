@@ -362,7 +362,13 @@ def main(
     # device's config in the FleetMQ web app (SDK - ROS): it sends v2v_topic and publishes
     # remote_v2v_topic. Needs `sudo fleetmq start stream` on the host.
     if remote_v2v_topic:
-        bl.node("ros_fmq_bridge", "bridge_node", name="fleetmq_bridge")
+        # Older images have a bridge that takes the topics from these parameters instead
+        # (names without the leading "/", as in the web app); the newer one ignores them.
+        # Unbuffered: the bridge prints its topics ("Publish topics : [...]") with print().
+        bl.node("ros_fmq_bridge", "bridge_node", name="fleetmq_bridge",
+                params={"publishTopics": v2v_topic.strip().lstrip("/"),
+                        "subscribeTopics": str(remote_v2v_topic).strip().lstrip("/")},
+                env={"PYTHONUNBUFFERED": "1"})
 
     # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
     if is_sim and follow and remote_v2v_topic:
