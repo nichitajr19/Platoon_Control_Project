@@ -73,6 +73,25 @@ def poses_along_path(points: list, n: int) -> list:
             d -= length
     return poses
 
+
+def poses_along_straight(points: list, n: int) -> list:
+    """Place cars in order along the open waypoint polyline, with no wrap-around."""
+    pts=[(points[k],points[k+1]) for k in range(0,len(points),2)]
+    segs=[]; total=0.0
+    for a,b in zip(pts[:-1],pts[1:]):
+        length=math.dist(a,b); segs.append((a,b,length)); total+=length
+    poses=[]
+    spacing=total/(n+1)
+    for i in range(n):
+        distance=total-i*spacing
+        for (x0,y0),(x1,y1),length in segs:
+            if distance<=length:
+                t=max(0.0,min(1.0,distance/length))
+                poses.append((x0+t*(x1-x0),y0+t*(y1-y0),math.atan2(y1-y0,x1-x0)))
+                break
+            distance-=length
+    return poses
+
 def parse_names(text: str) -> list:
     """'nichita_a, nichita_b' -> ['nichita_a', 'nichita_b'] ('' -> [])."""
     return [n.strip() for n in str(text).split(",") if n.strip()]
@@ -156,7 +175,7 @@ def main(
     n_vehicles: int = 1,
     use_acc_estimator: bool = True,
     use_lidar: bool = True,
-    track: str = "loop",              # loop: the floor2 path (points) | ring: circle in the middle corridor
+    track: str = "loop",              # loop: closed floor2 route | straight: open waypoint route | ring: circle
     ring_center_x: float = RING_CENTER[0],
     ring_center_y: float = RING_CENTER[1],
     ring_radius: float = RING_RADIUS,
@@ -168,11 +187,12 @@ def main(
     idm_time_gap: float = 1.5,        # follow: IDM desired time gap T [s]
     idm_accel: float = 1.0,           # follow: IDM maximum acceleration a [m/s^2]
     lead_strategy: str = "minimum_time",  # follow, loop: traffic-light strategy of the first car (minimum_time | IDM)
-    mpc: bool = False,                # follow + ring: centralized MPC (ring_mpc_node.py) drives all the cars, IDM as fallback
+    mpc: bool = False,                # follow + ring/straight: centralized MPC, IDM as fallback
     mpc_enabled: bool = True,         # mpc: False = start with the IDM, switch on with /mpc/enable
     mpc_v_ref: float = 1.2,           # mpc: cruise speed [m/s]
     mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
     mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
+    mpc_gap_ref: float = 1.5,         # straight MPC: desired bumper gap [m]
     # --- cars split over several PCs (FleetMQ), see team3_docs/fleetmq_two_pcs.md
     vehicle_names: str = "",          # sim: car names, comma separated ('' = svea_a, svea_b, ...); sets n_vehicles
     total_slots: int = 0,             # sim: cars on ALL the PCs: the spacing is computed for this many (0 = n_vehicles)
@@ -206,9 +226,13 @@ def main(
     assert not first_leader or remote_v2v_topic, "first_leader needs remote_v2v_topic (its JSON topic)"
     track = str(track).lower()
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
-    assert track in ("loop", "ring"), f"track must be 'loop' or 'ring', not {track!r}"
+    assert track in ("loop", "ring", "straight"), f"track must be 'loop', 'straight', or 'ring', not {track!r}"
     on_ring = track == "ring"
-    assert not mpc or (follow and on_ring and is_sim), "mpc:=true needs follow:=true track:=ring (sim)"
+    on_straight = track == "straight"
+    route_points = ([coord for xy in reversed(list(zip(POINTS[::2], POINTS[1::2]))) for coord in xy]
+                    if on_straight else POINTS)
+    assert not mpc or (follow and (on_ring or on_straight) and is_sim), \
+        "mpc:=true needs follow:=true and track:=ring or straight (sim)"
     ring = [float(ring_center_x), float(ring_center_y), float(ring_radius) if on_ring else 0.0]
     if on_ring:
         # the lights stand on the loop, not on the ring: a red light would stop the cars
@@ -259,6 +283,8 @@ def main(
         names = names_arg or [vehicle_name(i) for i in range(n_vehicles)]
         if on_ring:
             slots = poses_on_ring(*ring, total_slots)
+        elif on_straight:
+            slots = poses_along_straight(route_points, total_slots)
         elif total_slots == 1:
             slots = [(initial_pose_x, initial_pose_y, initial_pose_a)]
         else:
@@ -305,7 +331,7 @@ def main(
                 if follow:
                     leader, leader_topic = leader_and_topic(i)
                     add_car_following(bl, name, leader, dict(
-                        points=POINTS, is_sim=is_sim, target_velocity=target_velocity,
+                        points=route_points, is_sim=is_sim, target_velocity=target_velocity,
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
                         ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
@@ -317,7 +343,7 @@ def main(
                 bl.node("my_examples", "static_path_follower.py",
                         name="static_path_follower",
                         params={
-                            "points": POINTS,
+                            "points": route_points,
                             "is_sim": is_sim,
                             "target_velocity": target_velocity,
                             "fillet_radius": fillet_radius,
@@ -336,8 +362,8 @@ def main(
                             name="acc_estimator",
                             params={'cutoff_hz': 1.0})
 
-    # Centralized MPC of the ring: reads the V2V JSON of all the cars, sends /<car>/mpc/cmd
-    if is_sim and mpc:
+    # Centralized MPC: ring keeps its dedicated controller; straight uses open progress.
+    if is_sim and mpc and on_ring:
         bl.node("my_examples", "ring_mpc_node.py", name="ring_mpc",
                 params={"vehicles": names,
                         "json_topic": v2v_topic,
@@ -348,6 +374,15 @@ def main(
                         "v_ref": float(mpc_v_ref),
                         "horizon": int(mpc_horizon),
                         "latency": float(mpc_latency)})
+
+    if is_sim and mpc and on_straight:
+        bl.node("my_examples", "straight_mpc_node.py", name="straight_mpc",
+                params={"vehicles": names, "json_topic": v2v_topic,
+                        "path_points": route_points, "light_pos": LIGHT_POS,
+                        "light_names": LIGHT_NAMES, "car_length": SVEA_LENGTH,
+                        "wait_for_go": wait_for_go, "enabled": mpc_enabled,
+                        "v_ref": float(mpc_v_ref), "horizon": int(mpc_horizon),
+                        "latency": float(mpc_latency), "gap_ref": float(mpc_gap_ref)})
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:
