@@ -20,7 +20,7 @@ class traffic_light(rx.Node):
 
     GREEN_TIME  = 5.                # [s]
     YELLOW_TIME = 2.                # [s]
-    RED_TIME    = 5.                # [s]
+    RED_TIME    = 12.                # [s]
 
     # dictionary for states
     TRANSITIONS = {

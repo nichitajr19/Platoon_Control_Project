@@ -9,6 +9,14 @@ container**, from `/svea_ws`.
 The build needs the SVEA Jazzy underlay (`better_launch` is provided there) and the MPC Python
 packages (`numpy`, `scipy`, and `osqp`). If those Python packages are missing from the container,
 install them as described in the [ring MPC setup](ring_mpc/README.md#1-quick-start-inside-the-container).
+For a quick repair in the current container, run:
+
+```bash
+pip install --break-system-packages "numpy<2" scipy "osqp<1"
+```
+
+Then rebuild and source the workspace as shown below. The repository's `requirements.txt` already
+lists these packages; rebuilding the SVEA image keeps the dependencies across container recreation.
 
 ```bash
 cd /svea_ws
@@ -27,15 +35,17 @@ For multiple cars, use the DDS setup notes in [multi_vehicle_sim.md](multi_vehic
 
 ## 2. Run an automatic comparison
 
-The runner starts `track:=straight` with traffic lights enabled, waits for all cars, sends `/go`,
-records an MCAP bag under `src/my_examples/analysis/bags/`, and makes the plots when the run ends.
+The runner starts `track:=straight` with traffic lights enabled and the cars in a compact platoon
+on one clear straight segment. It waits for all cars, sends `/go`, records an MCAP bag under
+`src/my_examples/analysis/bags/`, and makes the plots when the run ends. Startup bumper spacing is
+`initial_gap` (default 1.5 m); both IDM and MPC runs use the same spacing.
 
 ```bash
 # Baseline: IDM car following
-bash src/my_examples/analysis/straight_test.sh 7 idm 90 straight_idm
+bash src/my_examples/analysis/straight_test.sh 5 idm 90 straight_idm
 
 # Centralized straight MPC
-bash src/my_examples/analysis/straight_test.sh 7 mpc 90 straight_mpc
+bash src/my_examples/analysis/straight_test.sh 5 mpc 90 straight_mpc
 ```
 
 The arguments are `[vehicle_count] [idm|mpc] [duration_seconds] [run_name] [launch arguments...]`.
@@ -68,13 +78,13 @@ which is useful when you want to enable it later during the run.
 ros2 launch my_examples floor2.launch.py \
   track:=straight n_vehicles:=5 follow:=true lights:=true \
   actuation_model:=real wait_for_go:=true use_lidar:=false \
-  mpc:=true mpc_enabled:=true mpc_v_ref:=1.2 mpc_gap_ref:=1.5
+  mpc:=true mpc_enabled:=true mpc_v_ref:=1.2 mpc_gap_ref:=1.0
 ```
 
-Wait for the final vehicle (`svea_g` for seven cars), then start the platoon:
+Wait for the final vehicle (`svea_e` for five cars), then start the platoon:
 
 ```bash
-ros2 run my_examples go.py 7
+ros2 run my_examples go.py 5
 ```
 
 Turn MPC on or off at runtime. With `mpc:=false`, there is no centralized MPC node to enable.
@@ -92,6 +102,47 @@ disabled until it is no longer split. The floor2 waypoint route is physically cl
 unwraps progress across laps while keeping the vehicle chain open, so the leader does not follow
 the last vehicle. The follower's existing IDM behavior remains the fallback.
 
+Before interpreting a run as MPC, check that `/mpc/status` exists and that `/mpc/solve_time` is
+publishing. If the MPC node fails to import OSQP, each follower automatically uses IDM instead.
+The automatic `straight_test.sh ... mpc ...` runner checks for `/mpc/status` and prints the launch
+log if the MPC node did not start.
+
+### Diagnose a slow leader in a manual run
+
+Your local traffic-light edit sets `RED_TIME` to 12 s. MPC treats red and both yellow phases as
+stop states, so it can hold the leader at a light for 16 s of the 21 s cycle while the rear cars
+queue behind it.
+That is not a follower-catch-up term: car 1 has no preceding vehicle and its speed objective is
+independent of the cars behind it. `wait_for_go:=true` also holds every vehicle until `/go` is sent.
+
+To check free-road speed independently of lights and map obstacles, launch with both sources
+disabled and set both speed targets to 0.8 m/s:
+
+```bash
+ros2 launch my_examples floor2.launch.py \
+  track:=straight n_vehicles:=5 follow:=true wait_for_go:=true \
+  lights:=false map_obstacle_stop:=false use_lidar:=false \
+  target_velocity:=0.8 mpc:=true mpc_enabled:=true mpc_v_ref:=0.8
+```
+
+After startup, send `/go` and inspect the leader's speed requests and measured speed:
+
+```bash
+ros2 run my_examples go.py 5
+ros2 topic echo /svea_a/idm/v_light
+ros2 topic echo /svea_a/idm/v_follow
+ros2 topic echo /svea_a/idm/v_des
+ros2 topic echo /svea_a/mpc/cmd
+ros2 topic echo /svea_a/odometry/local
+```
+
+`v_light` and `v_follow` show the two candidate limits, `v_des` is what the follower sends after
+arbitration, `mpc/cmd` is the MPC request, and odometry is the measured speed. With lights and map
+stops disabled, the three requested-speed topics should settle near 0.8 m/s. If `v_des` is near
+0.8 but odometry remains near 0.3, the limit is downstream in actuation; if `v_follow` or
+`mpc/cmd` is low, inspect `/mpc/status`, `/mpc/max_slack`, and the reported light states. Re-enable
+lights and map stops after this check.
+
 Useful launch parameters:
 
 | Parameter | Default | Meaning |
@@ -100,10 +151,12 @@ Useful launch parameters:
 | `mpc_enabled` | `true` | Initial state of the `/mpc/enable` toggle |
 | `mpc_v_ref` | `1.2` | MPC target speed in m/s |
 | `mpc_gap_ref` | `1.5` | Desired bumper gap in m |
+| `initial_gap` | `1.5` | Startup bumper gap for the straight-track platoon in m |
 | `mpc_horizon` | `40` | Prediction horizon in 0.1 s steps |
 | `mpc_latency` | `0.0` | Additional modeled command latency in seconds |
 | `target_velocity` | `1.2` | Follower/IDM cruise speed in m/s; keep matched between comparison runs |
 | `lights` | `true` | Start the traffic-light nodes |
+| `map_obstacle_stop` | `true` | Stop followers near occupied map cells; disable for the isolated speed check above |
 
 The primary MPC diagnostics are `/mpc/status`, `/mpc/solve_time` (ms), `/mpc/max_slack` (m),
 `/mpc/gaps`, and `/mpc/cmds`. Commands to each car are published on `/<car>/mpc/cmd`.

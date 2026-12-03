@@ -25,6 +25,7 @@ class StraightMPCNode(Node):
         self.declare_parameter('path_points',[-2.3,-7.1,10.5,11.7,5.7,15.0,-7.3,-4.3])
         self.declare_parameter('light_pos',[1.97,-0.83,6.23,5.43])
         self.declare_parameter('light_names',['light_a','light_b'])
+        self.declare_parameter('use_lights',True)
         self.declare_parameter('car_length',dflt.car_len)
         self.declare_parameter('rate',10.0)
         self.declare_parameter('max_state_age',0.5)
@@ -41,6 +42,7 @@ class StraightMPCNode(Node):
         self.last_progress=None
         self.last_step_time=None
         self.light_names=list(gp('light_names'))
+        self.use_lights=bool(gp('use_lights'))
         lights=np.asarray(gp('light_pos'),float).reshape(-1,2)
         self.light_s=[project_to_path(x,y,self.path)[0] for x,y in lights]
         self.light_state={name:'Rd' for name in self.light_names}
@@ -66,7 +68,9 @@ class StraightMPCNode(Node):
         self.gaps_pub=self.create_publisher(Float32MultiArray,'/mpc/gaps',10)
         self.cmds_pub=self.create_publisher(Float32MultiArray,'/mpc/cmds',10)
         self.create_timer(1/rate,self.step)
-        self.get_logger().info(f'Straight MPC for {", ".join(names)}; projected stop lines {self.light_s}')
+        light_mode='on' if self.use_lights else 'off'
+        self.get_logger().info(f'Straight MPC for {", ".join(names)}; lights {light_mode}; '
+                               f'projected stop lines {self.light_s}')
 
     def on_json(self,msg):
         try:
@@ -124,14 +128,17 @@ class StraightMPCNode(Node):
         # A light repeats once per lap. Pass the nearby copies to the open
         # progress QP so a car crossing the path origin cannot acquire a stop
         # constraint from the previous lap.
-        active_positions=[pos for name,pos in zip(self.light_names,self.light_s)
-                          if self.light_state.get(name,'Rd') in ('Rd','YG','YR')]
+        active_positions=([pos for name,pos in zip(self.light_names,self.light_s)
+                           if self.light_state.get(name,'Rd') in ('Rd','YG','YR')]
+                          if self.use_lights else [])
         horizon_distance=self.mpc.cfg.horizon*self.mpc.cfg.dt*self.mpc.cfg.v_max
         lo_lap=int(np.floor((float(s.min())-self.path_length)/self.path_length))
         hi_lap=int(np.ceil((float(s.max())+horizon_distance)/self.path_length))
         stops=[(pos+lap*self.path_length,True) for pos in active_positions
                for lap in range(lo_lap,hi_lap+1)]
         result=self.mpc.solve(s,v,stops,controlled,hold)
+        if not result.ok:
+            self.get_logger().warn(f'OSQP solve failed: {result.status}',throttle_duration_sec=2.0)
         self.last_progress=s.copy(); self.last_step_time=now
         self.running=True
         for i,pub in enumerate(self.cmd_pub):

@@ -121,8 +121,12 @@ class StraightMPC:
                     residual([(X(j, i, 1), 1.0), (X(j, i-1, 1), -1.0)], c.q_dv * wt)
         for j in range(H):
             for i in range(n):
-                residual([(U(j, i), 1.0)] if j == 0 else
-                         [(U(j, i), 1.0), (U(j-1, i), -1.0)], c.r_du)
+                if j == 0:
+                    # Penalize the change from the command already being
+                    # applied, not the absolute value of the first command.
+                    residual([(U(j, i), 1.0)], c.r_du, self.last_u[i])
+                else:
+                    residual([(U(j, i), 1.0), (U(j-1, i), -1.0)], c.r_du)
         R = sp.csc_matrix((vv, (rr, cc)), shape=(len(weights), nz))
         w = np.asarray(weights)
         ne = nz - off_e

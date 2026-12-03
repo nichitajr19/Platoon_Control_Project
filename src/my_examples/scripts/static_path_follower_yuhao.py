@@ -321,6 +321,8 @@ class static_path_follower(rx.Node):
                                    f"(IDM if older than {float(self.mpc_timeout):.2f} s)")
         # IDM gap actually used [m] (bumper to bumper), for the metrics; -1 = no leader
         self.gap_pub = self.create_publisher(Float32, 'idm/gap', 10)
+        self.vlight_pub = self.create_publisher(Float32, 'idm/v_light', 10)
+        self.vfollow_pub = self.create_publisher(Float32, 'idm/v_follow', 10)
         self.gap = -1.0
         # active speed cap from set_speed [m/s], -1 = none (to see the disturbance in the bags)
         self.cap_pub = self.create_publisher(Float32, 'idm/speed_cap', 10)
@@ -475,6 +477,8 @@ class static_path_follower(rx.Node):
             if v_mpc is not None:
                 velocity_follow = v_mpc
 
+        self.vlight_pub.publish(Float32(data=float(velocity_light)))
+        self.vfollow_pub.publish(Float32(data=float(velocity_follow)))
         velocity = min(velocity_light, velocity_follow)
         if self.speed_override is not None:
             velocity = min(velocity, self.speed_override)

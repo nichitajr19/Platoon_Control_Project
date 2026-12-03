@@ -74,6 +74,22 @@ def poses_along_path(points: list, n: int) -> list:
     return poses
 
 
+def poses_in_platoon(points: list, n: int, car_length: float, gap: float) -> list:
+    """Place an ordered, compact train on the clear P2->P3 straight segment."""
+    pts=[(points[k],points[k+1]) for k in range(0,len(points),2)]
+    start,end=pts[2],pts[3]
+    dx,dy=end[0]-start[0],end[1]-start[1]
+    length=math.hypot(dx,dy)
+    spacing=car_length+gap
+    margin=2.0
+    if spacing<=0 or (n-1)*spacing>length-margin:
+        raise ValueError(f"{n} vehicles with {gap:.2f} m gaps do not fit on the straight startup segment")
+    yaw=math.atan2(dy,dx)
+    leader_t=(length-margin)/length
+    return [(start[0]+(leader_t-i*spacing/length)*dx,
+             start[1]+(leader_t-i*spacing/length)*dy,yaw) for i in range(n)]
+
+
 def parse_names(text: str) -> list:
     """'nichita_a, nichita_b' -> ['nichita_a', 'nichita_b'] ('' -> [])."""
     return [n.strip() for n in str(text).split(",") if n.strip()]
@@ -154,6 +170,7 @@ def main(
     ab_test: bool = False,
     speed_mode: str = "constant",
     lights: bool = True,
+    map_obstacle_stop: bool = True,
     n_vehicles: int = 1,
     use_acc_estimator: bool = True,
     use_lidar: bool = True,
@@ -175,6 +192,7 @@ def main(
     mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
     mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
     mpc_gap_ref: float = 1.5,         # straight MPC: desired bumper gap [m]
+    initial_gap: float = 1.5,         # straight track: bumper gap at startup [m]
     # --- cars split over several PCs (FleetMQ), see team3_docs/fleetmq_two_pcs.md
     vehicle_names: str = "",          # sim: car names, comma separated ('' = svea_a, svea_b, ...); sets n_vehicles
     total_slots: int = 0,             # sim: cars on ALL the PCs: the spacing is computed for this many (0 = n_vehicles)
@@ -190,6 +208,7 @@ def main(
     wait_for_go = str(wait_for_go).lower() in ("true", "1", "yes")
     ab_test = str(ab_test).lower() in ("true", "1", "yes")
     lights = str(lights).lower() in ("true", "1", "yes")
+    map_obstacle_stop = str(map_obstacle_stop).lower() in ("true", "1", "yes")
     use_acc_estimator = str(use_acc_estimator).lower() in ("true", "1", "yes")
     use_lidar = str(use_lidar).lower() in ("true", "1", "yes")
     follow = str(follow).lower() in ("true", "1", "yes")
@@ -250,7 +269,7 @@ def main(
                             'light_names': LIGHT_NAMES,
                             'wait_for_go': wait_for_go,
                             'ring': ring,
-                            'map_obstacle_stop': not on_ring})
+                            'map_obstacle_stop': map_obstacle_stop and not on_ring})
             
             bl.node("my_examples", "acc_estimator.py",
                     name="acc_estimator",
@@ -268,7 +287,7 @@ def main(
         if on_ring:
             slots = poses_on_ring(*ring, total_slots)
         elif on_straight:
-            slots = poses_along_path(route_points, total_slots)
+            slots = poses_in_platoon(route_points, total_slots, SVEA_LENGTH, float(initial_gap))
         elif total_slots == 1:
             slots = [(initial_pose_x, initial_pose_y, initial_pose_a)]
         else:
@@ -318,7 +337,7 @@ def main(
                         points=route_points, is_sim=is_sim, target_velocity=target_velocity,
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
-                        ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
+                        ring=ring, map_obstacle_stop=map_obstacle_stop and not on_ring, time_gap=idm_time_gap,
                         idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc,
                         v2v_topic=v2v_topic),
                         use_acc_estimator, leader_topic)
@@ -338,7 +357,7 @@ def main(
                             "wait_for_go": wait_for_go,
                             "localization/base_frame": f"{name}/base_link",
                             "ring": ring,
-                            "map_obstacle_stop": not on_ring,
+                            "map_obstacle_stop": map_obstacle_stop and not on_ring,
                         })
 
                 if use_acc_estimator:
@@ -363,7 +382,8 @@ def main(
         bl.node("my_examples", "straight_mpc_node.py", name="straight_mpc",
                 params={"vehicles": names, "json_topic": v2v_topic,
                         "path_points": route_points, "light_pos": LIGHT_POS,
-                        "light_names": LIGHT_NAMES, "car_length": SVEA_LENGTH,
+                        "light_names": LIGHT_NAMES, "use_lights": lights,
+                        "car_length": SVEA_LENGTH,
                         "wait_for_go": wait_for_go, "enabled": mpc_enabled,
                         "v_ref": float(mpc_v_ref), "horizon": int(mpc_horizon),
                         "latency": float(mpc_latency), "gap_ref": float(mpc_gap_ref)})

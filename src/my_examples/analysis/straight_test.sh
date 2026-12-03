@@ -30,6 +30,18 @@ for i in $(seq 240); do
     sleep 1
 done
 echo "stack up after ${i}s; mode=$MODE"
+if [[ "$MPC" == true ]]; then
+    for _ in $(seq 30); do
+        ros2 topic list 2>/dev/null | grep -qx '/mpc/status' && break
+        sleep 1
+    done
+    if ! ros2 topic list 2>/dev/null | grep -qx '/mpc/status'; then
+        echo "Straight MPC did not start; refusing to label this an MPC run." >&2
+        echo "Launch log ($LOG/launch.log), last 40 lines:" >&2
+        tail -n 40 "$LOG/launch.log" >&2
+        exit 1
+    fi
+fi
 sleep 3
 timeout -s INT -k 5 $((DURATION + 15)) ros2 bag record -s mcap -o "$BAGS/$NAME" \
     -e '/svea_[a-z]/(odometry/local|idm/.*|mpc/cmd)|/mpc/.*|/light_[a-z]/(state|time_left)' \
