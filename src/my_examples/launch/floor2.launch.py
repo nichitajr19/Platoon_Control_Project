@@ -204,6 +204,10 @@ def main(
         f"cars in slots {first_slot}..{first_slot + n_vehicles - 1}, but total_slots is {total_slots}"
     first_leader = str(first_leader).strip()
     assert not first_leader or remote_v2v_topic, "first_leader needs remote_v2v_topic (its JSON topic)"
+    # With another PC (FleetMQ) the cars publish on a local topic and v2v_batcher.py packs all
+    # of them into one message on v2v_topic: the FleetMQ SDK keeps only the latest message of a
+    # topic, so separate messages of several cars overwrite each other and get lost.
+    car_topic = f"{v2v_topic}_local" if remote_v2v_topic else v2v_topic
     track = str(track).lower()
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
     assert track in ("loop", "ring"), f"track must be 'loop' or 'ring', not {track!r}"
@@ -310,7 +314,7 @@ def main(
                         light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
                         ring=ring, map_obstacle_stop=not on_ring, time_gap=idm_time_gap,
                         idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc,
-                        v2v_topic=v2v_topic),
+                        v2v_topic=car_topic),
                         use_acc_estimator, leader_topic)
                     continue
 
@@ -340,7 +344,7 @@ def main(
     if is_sim and mpc:
         bl.node("my_examples", "ring_mpc_node.py", name="ring_mpc",
                 params={"vehicles": names,
-                        "json_topic": v2v_topic,
+                        "json_topic": car_topic,
                         "ring": ring,
                         "car_length": SVEA_LENGTH,
                         "wait_for_go": wait_for_go,
@@ -362,6 +366,8 @@ def main(
     # device's config in the FleetMQ web app (SDK - ROS): it sends v2v_topic and publishes
     # remote_v2v_topic. Needs `sudo fleetmq start stream` on the host.
     if remote_v2v_topic:
+        bl.node("my_examples", "v2v_batcher.py", name="v2v_batcher",
+                params={"in_topic": car_topic, "out_topic": v2v_topic})
         # Older images have a bridge that takes the topics from these parameters instead
         # (names without the leading "/", as in the web app); the newer one ignores them.
         # Unbuffered: the bridge prints its topics ("Publish topics : [...]") with print().
@@ -373,8 +379,8 @@ def main(
     # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
     if is_sim and follow and remote_v2v_topic:
         bl.node("my_examples", "v2v_markers.py", name="v2v_markers",
-                params={"json_topics": [v2v_topic, remote_v2v_topic],
-                        "local_topic": v2v_topic})
+                params={"json_topics": [car_topic, remote_v2v_topic],
+                        "local_topic": car_topic})
 
     if use_foxglove:
         bl.include("foxglove_bridge", "foxglove_bridge_launch.xml")

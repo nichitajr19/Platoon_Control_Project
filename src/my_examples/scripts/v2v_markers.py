@@ -52,11 +52,18 @@ class V2VMarkers(Node):
     def on_json(self, msg, topic):
         try:
             d = json.loads(msg.data)
+        except ValueError:
+            return
+        for state in (d if isinstance(d, list) else [d]):   # array: several cars (v2v_batcher.py)
+            self.on_state(state, topic)
+
+    def on_state(self, d, topic):
+        try:
             vid = str(d['vehicle_id'])
             x, y = float(d['position_x']), float(d['position_y'])
             yaw = float(d.get('yaw', 0.0))
             v = float(d.get('velocity', 0.0))
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, AttributeError):
             return
         if not all(math.isfinite(a) for a in (x, y, yaw, v)):
             return

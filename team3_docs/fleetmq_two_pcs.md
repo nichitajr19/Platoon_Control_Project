@@ -15,6 +15,16 @@ PC stefano  stefano_a, stefano_b  publish  /stefano/v2v/state_json --FleetMQ--> 
 Ring order: `nichita_a -> stefano_b`, `nichita_b -> nichita_a`, `stefano_a -> nichita_b`,
 `stefano_b -> stefano_a` (car -> the car it follows).
 
+### One message per PC (v2v_batcher.py)
+
+The FleetMQ SDK publisher keeps only the **latest** message of a topic and sends it every 5 ms
+(`fleetmqsdk` `_Publisher`: one slot, 200 Hz, `SNDHWM` 1). With 5 cars on one topic, cars that
+publish within the same 5 ms overwrite each other: measured 5-87 % of the messages lost per car
+between the PCs (0 % inside each PC). So, with `remote_v2v_topic` set, the cars publish on
+`<v2v_topic>_local` and `v2v_batcher.py` sends every 20 ms ONE message on `v2v_topic` with
+all the states since the previous one, as a JSON array. `v2v_receiver.py` and `v2v_markers.py`
+accept both an object and an array. The FleetMQ config does not change.
+
 ## 1. FleetMQ (once)
 
 On each PC, install FleetMQ **inside WSL**, not on Windows. The ROS 2 container uses the WSL

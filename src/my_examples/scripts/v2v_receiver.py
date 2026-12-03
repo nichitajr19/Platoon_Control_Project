@@ -1,7 +1,8 @@
 #! /usr/bin/env python3
 """V2V receiver (follower side): JSON state of a leader -> pose / velocity / acceleration topics.
 
-Reads the JSON payload agreed between the teams (std_msgs/String on /teamN/v2v/state_json):
+Reads the JSON payload agreed between the teams (std_msgs/String on /teamN/v2v/state_json),
+one object per message, or an array of them (all the cars of a PC, v2v_batcher.py):
   {"vehicle_id": "svea4", "seq": 1234, "timestamp": 1794250347.512,
    "position_x": 3.21, "position_y": -4.05, "yaw": 0.92, "velocity": 0.62, "acceleration": -0.15}
 and republishes it with the types the follower (IDM, v2v_link_monitor) already uses:
@@ -34,12 +35,18 @@ from std_msgs.msg import Float32, String
 # REQUIRED = ('timestamp', 'position_x', 'position_y', 'yaw', 'velocity', 'acceleration')
 REQUIRED = ('timestamp', 'position_x', 'position_y', 'velocity', 'acceleration')
 
-def parse_state(text):
-    """Return the state dict of a JSON string, or raise ValueError if it is not valid."""
+def parse_states(text):
+    """Return the state dicts of a JSON string: one object, or an array of objects (several
+    cars in one message, v2v_batcher.py). Raise ValueError if the string is not valid JSON."""
     try:
         d = json.loads(text)
     except (TypeError, ValueError) as e:
         raise ValueError(f'not valid JSON ({e})')
+    return d if isinstance(d, list) else [d]
+
+
+def check_state(d):
+    """Return the state dict d, or raise ValueError if it is not valid."""
     if not isinstance(d, dict):
         raise ValueError('JSON is not an object')
     for k in REQUIRED:
@@ -88,11 +95,19 @@ class V2VReceiver(Node):
 
     def on_json(self, msg):
         try:
-            d = parse_state(msg.data)
+            states = parse_states(msg.data)
         except ValueError as e:
             self.get_logger().warn(f'message rejected: {e}', throttle_duration_sec=2.0)
             return
+        for d in states:
+            if self.leader_id and isinstance(d, dict) and d.get('vehicle_id') != self.leader_id:
+                continue                                       # another car on the shared topic
+            try:
+                self.on_state(check_state(d))
+            except ValueError as e:
+                self.get_logger().warn(f'message rejected: {e}', throttle_duration_sec=2.0)
 
+    def on_state(self, d):
         if self.leader_id and d.get('vehicle_id') != self.leader_id:
             return                                             # another car on the shared topic
 
