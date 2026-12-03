@@ -34,6 +34,9 @@ class traffic_light(rx.Node):
 
     rate = rx.Parameter(10)
     alpha = rx.Parameter(1.0)
+    green_time = rx.Parameter(GREEN_TIME)
+    yellow_time = rx.Parameter(YELLOW_TIME)
+    red_time = rx.Parameter(RED_TIME)
 
     pos_x = rx.Parameter(0.0)
     pos_y = rx.Parameter(0.0)
@@ -51,7 +54,7 @@ class traffic_light(rx.Node):
 
     def on_startup(self):
 
-        assert 0 <= self.alpha <= min(self.RED_TIME, self.GREEN_TIME)
+        assert 0 <= self.alpha <= min(float(self.red_time), float(self.green_time))
 
         self.switch('Rd')  # initial state is red
         self._loop_tmr = self.create_timer(1.0 / self.rate, self.loop)
@@ -86,9 +89,9 @@ class traffic_light(rx.Node):
         self._state = (to if to is not None else
                        self.TRANSITIONS[self._state])
 
-        delta = (self.RED_TIME      if self._state == 'Rd' else
-                 self.GREEN_TIME    if self._state  == 'Gr' else
-                 self.YELLOW_TIME)
+        delta = (float(self.red_time) if self._state == 'Rd' else
+                 float(self.green_time) if self._state == 'Gr' else
+                 float(self.yellow_time))
         if self._state in ('Rd', 'Gr'):
             delta += random.uniform(-self.alpha, +self.alpha)
         

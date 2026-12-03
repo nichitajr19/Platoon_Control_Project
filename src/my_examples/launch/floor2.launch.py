@@ -90,6 +90,44 @@ def poses_in_platoon(points: list, n: int, car_length: float, gap: float) -> lis
              start[1]+(leader_t-i*spacing/length)*dy,yaw) for i in range(n)]
 
 
+def poses_queued_at_light(points: list, n: int, car_length: float, gap: float,
+                          light_x: float, light_y: float, stand_off: float = 0.60) -> list:
+    """Place cars in order immediately upstream of a stop line on a closed path."""
+    pts = [(points[k], points[k + 1]) for k in range(0, len(points), 2)]
+    segments = []
+    light_s = None
+    progress = 0.0
+    for i, a in enumerate(pts):
+        b = pts[(i + 1) % len(pts)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        t = min(1.0, max(0.0, ((light_x - a[0]) * dx + (light_y - a[1]) * dy) /
+                               (length * length)))
+        projected = (a[0] + t * dx, a[1] + t * dy)
+        distance = math.hypot(light_x - projected[0], light_y - projected[1])
+        if light_s is None or distance < light_s[0]:
+            light_s = (distance, progress + t * length)
+        segments.append((a, b, length, progress))
+        progress += length
+    perimeter = progress
+    stop_s = light_s[1]
+    center_spacing = car_length + gap
+    if n > 1 and (n - 1) * center_spacing + stand_off >= perimeter:
+        raise ValueError("queued platoon does not fit on the closed path")
+
+    poses = []
+    for i in range(n):
+        s = (stop_s - stand_off - i * center_spacing) % perimeter
+        for a, b, length, start_s in segments:
+            if s <= start_s + length or start_s + length == perimeter:
+                t = (s - start_s) / length
+                poses.append((a[0] + t * (b[0] - a[0]),
+                              a[1] + t * (b[1] - a[1]),
+                              math.atan2(b[1] - a[1], b[0] - a[0])))
+                break
+    return poses
+
+
 def parse_names(text: str) -> list:
     """'nichita_a, nichita_b' -> ['nichita_a', 'nichita_b'] ('' -> [])."""
     return [n.strip() for n in str(text).split(",") if n.strip()]
@@ -192,7 +230,21 @@ def main(
     mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
     mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
     mpc_gap_ref: float = 1.5,         # straight MPC: desired bumper gap [m]
+    mpc_q_v: float = 1.0,             # straight MPC: speed tracking weight
+    mpc_q_g: float = 0.5,             # straight MPC: gap tracking weight
+    mpc_q_dv: float = 1.0,            # straight MPC: predecessor speed matching weight
+    mpc_r_du: float = 5.0,            # straight MPC: command change penalty
+    mpc_rho1: float = 1000.0,         # straight MPC: linear safety slack penalty
+    mpc_rho2: float = 1000.0,         # straight MPC: quadratic safety slack penalty
     initial_gap: float = 1.5,         # straight track: bumper gap at startup [m]
+    spacing: float = 1.7,             # loop queue: bumper gap between stopped cars [m]
+    start_at_light: bool = False,     # queue all cars upstream of light_a
+    light_stand_off: float = 0.60,    # front car center distance before light_a [m]
+    light_count: int = 2,             # number of lights to launch (1 for isolated scenarios)
+    light_alpha: float = 1.0,         # light phase jitter [s]
+    light_red_time: float = 12.0,
+    light_yellow_time: float = 2.0,
+    light_green_time: float = 5.0,
     # --- cars split over several PCs (FleetMQ), see team3_docs/fleetmq_two_pcs.md
     vehicle_names: str = "",          # sim: car names, comma separated ('' = svea_a, svea_b, ...); sets n_vehicles
     total_slots: int = 0,             # sim: cars on ALL the PCs: the spacing is computed for this many (0 = n_vehicles)
@@ -214,6 +266,7 @@ def main(
     follow = str(follow).lower() in ("true", "1", "yes")
     mpc = str(mpc).lower() in ("true", "1", "yes")
     mpc_enabled = str(mpc_enabled).lower() in ("true", "1", "yes")
+    start_at_light = str(start_at_light).lower() in ("true", "1", "yes")
     names_arg = parse_names(vehicle_names)
     if names_arg:
         assert len(set(names_arg)) == len(names_arg), f"duplicated names in vehicle_names: {names_arg}"
@@ -228,6 +281,11 @@ def main(
     track = str(track).lower()
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
     assert track in ("loop", "ring", "straight"), f"track must be 'loop', 'straight', or 'ring', not {track!r}"
+    light_count = max(1, min(len(LIGHT_NAMES), int(light_count)))
+    active_light_names = LIGHT_NAMES[:light_count]
+    active_light_pos = LIGHT_POS[:2 * light_count]
+    assert not start_at_light or (is_sim and track in ("loop", "straight") and lights), \
+        "start_at_light:=true requires the simulated loop or straight track with lights:=true"
     on_ring = track == "ring"
     on_straight = track == "straight"
     # Keep the waypoint order used by the path follower (counter-clockwise).
@@ -265,8 +323,8 @@ def main(
                             'fillet_radius': fillet_radius,
                             'real_ld': real_ld,
                             'speed_mode': speed_mode,
-                            'light_pos': LIGHT_POS,
-                            'light_names': LIGHT_NAMES,
+                            'light_pos': active_light_pos,
+                            'light_names': active_light_names,
                             'wait_for_go': wait_for_go,
                             'ring': ring,
                             'map_obstacle_stop': map_obstacle_stop and not on_ring})
@@ -286,6 +344,12 @@ def main(
         names = names_arg or [vehicle_name(i) for i in range(n_vehicles)]
         if on_ring:
             slots = poses_on_ring(*ring, total_slots)
+        elif start_at_light:
+            # The loop and open-progress MPC use the same physical waypoint path;
+            # seed either controller in the same queue at the selected stop line.
+            slots = poses_queued_at_light(POINTS, total_slots, SVEA_LENGTH, float(spacing),
+                                          LIGHT_POS[0], LIGHT_POS[1],
+                                          stand_off=float(light_stand_off))
         elif on_straight:
             slots = poses_in_platoon(route_points, total_slots, SVEA_LENGTH, float(initial_gap))
         elif total_slots == 1:
@@ -336,7 +400,7 @@ def main(
                     add_car_following(bl, name, leader, dict(
                         points=route_points, is_sim=is_sim, target_velocity=target_velocity,
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
-                        light_pos=LIGHT_POS, light_names=LIGHT_NAMES, use_lights=lights,
+                        light_pos=active_light_pos, light_names=active_light_names, use_lights=lights,
                         ring=ring, map_obstacle_stop=map_obstacle_stop and not on_ring, time_gap=idm_time_gap,
                         idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc,
                         v2v_topic=v2v_topic),
@@ -352,8 +416,8 @@ def main(
                             "fillet_radius": fillet_radius,
                             "real_ld": real_ld,
                             "speed_mode": speed_mode,
-                            "light_pos": LIGHT_POS,
-                            'light_names': LIGHT_NAMES,
+                            "light_pos": active_light_pos,
+                            'light_names': active_light_names,
                             "wait_for_go": wait_for_go,
                             "localization/base_frame": f"{name}/base_link",
                             "ring": ring,
@@ -381,20 +445,27 @@ def main(
     if is_sim and mpc and on_straight:
         bl.node("my_examples", "straight_mpc_node.py", name="straight_mpc",
                 params={"vehicles": names, "json_topic": v2v_topic,
-                        "path_points": route_points, "light_pos": LIGHT_POS,
-                        "light_names": LIGHT_NAMES, "use_lights": lights,
+                        "path_points": route_points, "light_pos": active_light_pos,
+                        "light_names": active_light_names, "use_lights": lights,
                         "car_length": SVEA_LENGTH,
                         "wait_for_go": wait_for_go, "enabled": mpc_enabled,
                         "v_ref": float(mpc_v_ref), "horizon": int(mpc_horizon),
-                        "latency": float(mpc_latency), "gap_ref": float(mpc_gap_ref)})
+                        "latency": float(mpc_latency), "gap_ref": float(mpc_gap_ref),
+                        "q_v": float(mpc_q_v), "q_g": float(mpc_q_g),
+                        "q_dv": float(mpc_q_dv), "r_du": float(mpc_r_du),
+                        "rho1": float(mpc_rho1), "rho2": float(mpc_rho2)})
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:
-        for i, light_name in enumerate(LIGHT_NAMES):
+        for i, light_name in enumerate(active_light_names):
             bl.include("el2425", "traffic_light.xml",
                        name=light_name,
-                       pos_x=LIGHT_POS[2 * i],
-                       pos_y=LIGHT_POS[2 * i + 1])
+                       pos_x=active_light_pos[2 * i],
+                       pos_y=active_light_pos[2 * i + 1],
+                       alpha=float(light_alpha),
+                       red_time=float(light_red_time),
+                       yellow_time=float(light_yellow_time),
+                       green_time=float(light_green_time))
 
 
     # FleetMQ <-> ROS 2 bridge (ros_fmq_bridge, in the container). It reads the topics from this

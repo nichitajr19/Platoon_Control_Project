@@ -514,9 +514,9 @@ class static_path_follower(rx.Node):
     def velocity_control(self, strategy, x, y, x_front, y_front, v_front):
         # Output the target velocity based on the selected strategy
         if strategy == "minimum_time":
-            if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < 0.8 and x < self.traffic_light_pos_a[0]:
+            if "light_a" in self.light_names and self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < 0.8 and x < self.traffic_light_pos_a[0]:
                 velocity = 0.0
-            elif self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < 0.8 and x < self.traffic_light_pos_b[0]:
+            elif "light_b" in self.light_names and self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < 0.8 and x < self.traffic_light_pos_b[0]:
                 velocity = 0.0
             else:
                 velocity = self.target_velocity
@@ -538,11 +538,11 @@ class static_path_follower(rx.Node):
 
             first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
 
-            if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < working_distance and x < self.traffic_light_pos_a[0]:
+            if "light_a" in self.light_names and self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < working_distance and x < self.traffic_light_pos_a[0]:
                 distance_to_light = np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a)
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity ** 2) / (2 * np.sqrt(acceleration * b))
                 second_term_acceleration = -acceleration * (s_star / max(distance_to_light, 1e-6)) ** 2
-            elif self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < working_distance and x < self.traffic_light_pos_b[0]:
+            elif "light_b" in self.light_names and self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < working_distance and x < self.traffic_light_pos_b[0]:
                 distance_to_light = np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b)
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity ** 2) / (2 * np.sqrt(acceleration * b))
                 second_term_acceleration = -acceleration * (s_star / max(distance_to_light, 1e-6)) ** 2
