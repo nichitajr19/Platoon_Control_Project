@@ -16,7 +16,7 @@ import rosbag2_py
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 
-PATH=np.array([[-2.3,-7.1],[10.5,11.7],[5.7,15.0],[-7.3,-4.3]],float)
+PATH=np.array([[-2.3,-7.1],[10.5,11.7],[5.7,15.0],[-7.3,-4.3],[-2.3,-7.1]],float)
 LIGHTS={'light_a':(1.97,-0.83),'light_b':(6.23,5.43)}
 CAR_LENGTH=0.586
 
@@ -30,6 +30,18 @@ def project(x,y):
         if dist<best[0]: best=(dist,acc+t*length)
         acc+=length
     return best[1]
+
+
+def unwrap_rows(rows, initial_progress, path_length):
+    """Turn closed-route projections into monotonic path progress for one car."""
+    rows=np.asarray(rows,float).copy()
+    if not len(rows): return rows
+    rows[0,1]=initial_progress
+    for i in range(1,len(rows)):
+        dt=max(0.0,rows[i,0]-rows[i-1,0])
+        expected=rows[i-1,1]+max(0.0,rows[i,2])*dt
+        rows[i,1]+=round((expected-rows[i,1])/path_length)*path_length
+    return rows
 
 
 def read(path):
@@ -75,19 +87,36 @@ def main():
     cars=sorted(k[1] for k in data if k[0]=='car')
     if not cars: raise SystemExit('No /<vehicle>/odometry/local messages found in bag')
     t0=min(data[('car',car)][0,0] for car in cars)
+    path_length=float(np.linalg.norm(np.diff(PATH,axis=0),axis=1).sum())
+    progress_by_car={}
+    previous_initial=None
+    for car in cars:
+        rows=data[('car',car)]
+        raw=float(rows[0,1])
+        if previous_initial is None:
+            initial=raw
+        else:
+            initial=raw+np.floor((previous_initial-raw-1e-6)/path_length)*path_length
+        progress_by_car[car]=unwrap_rows(rows,initial,path_length)
+        previous_initial=initial
+    all_progress=np.concatenate([rows[:,1] for rows in progress_by_car.values()])
+    lap_min=int(np.floor((float(all_progress.min())-path_length)/path_length))
+    lap_max=int(np.ceil((float(all_progress.max())+path_length)/path_length))
     fig,axs=plt.subplots(4,1,figsize=(13,12),sharex=True,gridspec_kw={'height_ratios':[1.25,1,1,0.65]})
     colors=plt.get_cmap('viridis')(np.linspace(0.05,0.95,len(cars)))
     for name,(x,y) in LIGHTS.items():
         spos=project(x,y)
-        axs[0].axhline(spos,color='#555555',ls='--',lw=1,label=f'{name} stop line, s={spos:.1f} m')
+        for lap in range(lap_min,lap_max+1):
+            axs[0].axhline(spos+lap*path_length,color='#555555',ls='--',lw=1,
+                           label=f'{name} stop line' if lap==lap_min else None)
         for ta,tb in intervals(data.get(('state',name)),t0):
             axs[0].axvspan(ta,tb,color='#df4141',alpha=.14,lw=0)
     for k,car in enumerate(cars):
-        rows=data[('car',car)]; t=rows[:,0].astype(float)-t0; s=rows[:,1].astype(float); v=rows[:,2].astype(float)
+        rows=progress_by_car[car]; t=rows[:,0].astype(float)-t0; s=rows[:,1].astype(float); v=rows[:,2].astype(float)
         axs[0].plot(t,s,color=colors[k],lw=1.5,label=car)
         axs[1].plot(t,v,color=colors[k],lw=1.3,label=car)
         if k:
-            lead=data[('car',cars[k-1])]
+            lead=progress_by_car[cars[k-1]]
             gaps=np.interp(rows[:,0].astype(float),lead[:,0].astype(float),lead[:,1].astype(float))-s-CAR_LENGTH
             axs[2].plot(t,gaps,color=colors[k],lw=1.3,label=car)
     axs[0].set_ylabel('path progress s [m]'); axs[0].set_title(f'Straight platoon run: {os.path.basename(args.bag.rstrip("/"))}')

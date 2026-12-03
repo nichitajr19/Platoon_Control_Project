@@ -88,7 +88,9 @@ The centralized node consumes the shared V2V state JSON and each light's state. 
 are `/light_a/state` and `/light_b/state` (`std_msgs/msg/String`, values `Rd`, `YG`, `Gr`, `YR`),
 with stop marker positions from `LIGHT_POS` in `floor2.launch.py`. Red and yellow states constrain
 upstream vehicles at the projected stop line. A split pair has its gap and speed-matching costs
-disabled until it is no longer split. The follower's existing IDM behavior remains the fallback.
+disabled until it is no longer split. The floor2 waypoint route is physically closed; the MPC
+unwraps progress across laps while keeping the vehicle chain open, so the leader does not follow
+the last vehicle. The follower's existing IDM behavior remains the fallback.
 
 Useful launch parameters:
 

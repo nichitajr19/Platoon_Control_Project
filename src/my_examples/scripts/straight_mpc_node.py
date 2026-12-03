@@ -36,6 +36,10 @@ class StraightMPCNode(Node):
         self.names=names; self.idx={x:i for i,x in enumerate(names)}
         self.path=np.asarray(gp('path_points'),float).reshape(-1,2)
         if len(self.path)<2: raise ValueError('path_points needs at least two 2D points')
+        self.path_length=float(np.linalg.norm(np.diff(self.path,axis=0),axis=1).sum())
+        if self.path_length<=0: raise ValueError('path_points must have nonzero length')
+        self.last_progress=None
+        self.last_step_time=None
         self.light_names=list(gp('light_names'))
         lights=np.asarray(gp('light_pos'),float).reshape(-1,2)
         self.light_s=[project_to_path(x,y,self.path)[0] for x,y in lights]
@@ -77,17 +81,18 @@ class StraightMPCNode(Node):
     def on_light(self,name,msg): self.light_state[name]=msg.data
     def on_enable(self,msg):
         self.enabled=bool(msg.data)
-        if not self.enabled: self.running=False; self.mpc.reset()
+        if not self.enabled:
+            self.running=False; self.mpc.reset(); self.last_progress=None
         self.get_logger().info('MPC enabled' if self.enabled else 'MPC disabled: IDM takes over')
     def on_go(self,_msg): self.started=True; self.get_logger().info('GO')
 
     def stop(self,reason):
         if self.running: self.get_logger().warn(f'Straight MPC stopped: {reason}')
-        self.running=False; self.mpc.reset()
+        self.running=False; self.mpc.reset(); self.last_progress=None
 
     def step(self):
         if not self.enabled or not self.started: return
-        now=time.monotonic(); s=[]; v=[]
+        now=time.monotonic(); raw_s=[]; v=[]
         for i,st in enumerate(self.states):
             if st is None or now-st[5]>self.max_age:
                 self.stop(f'stale V2V state for {self.names[i]}'); return
@@ -97,16 +102,37 @@ class StraightMPCNode(Node):
             x += max(0.0,speed)*age*np.cos(yaw)
             y += max(0.0,speed)*age*np.sin(yaw)
             si,_=project_to_path(x,y,self.path)
-            s.append(si); v.append(max(0.0,speed))
+            raw_s.append(si); v.append(max(0.0,speed))
+        raw_s=np.asarray(raw_s); v=np.asarray(v)
+        if self.last_progress is None:
+            # Vehicle zero leads; align each follower to the preceding lap
+            # interval so its initial progress is strictly behind its leader.
+            s=[float(raw_s[0])]
+            for value in raw_s[1:]:
+                value=float(value)
+                value += np.floor((s[-1]-value-1e-6)/self.path_length)*self.path_length
+                s.append(value)
+            s=np.asarray(s)
+        else:
+            elapsed=max(0.0,now-(self.last_step_time or now))
+            expected=self.last_progress+v*elapsed
+            s=raw_s+np.round((expected-raw_s)/self.path_length)*self.path_length
         # A speed cap marks an externally controlled vehicle; the MPC predicts
         # it at the capped speed and does not publish to that vehicle.
-        v=np.asarray(v); caps=self.caps.copy(); controlled=caps<0
+        caps=self.caps.copy(); controlled=caps<0
         hold=np.where(controlled,v,np.minimum(v,np.maximum(0,caps)))
-        stops=[]
-        for name,pos in zip(self.light_names,self.light_s):
-            state=self.light_state.get(name,'Rd')
-            stops.append((pos,state in ('Rd','YG','YR')))
+        # A light repeats once per lap. Pass the nearby copies to the open
+        # progress QP so a car crossing the path origin cannot acquire a stop
+        # constraint from the previous lap.
+        active_positions=[pos for name,pos in zip(self.light_names,self.light_s)
+                          if self.light_state.get(name,'Rd') in ('Rd','YG','YR')]
+        horizon_distance=self.mpc.cfg.horizon*self.mpc.cfg.dt*self.mpc.cfg.v_max
+        lo_lap=int(np.floor((float(s.min())-self.path_length)/self.path_length))
+        hi_lap=int(np.ceil((float(s.max())+horizon_distance)/self.path_length))
+        stops=[(pos+lap*self.path_length,True) for pos in active_positions
+               for lap in range(lo_lap,hi_lap+1)]
         result=self.mpc.solve(s,v,stops,controlled,hold)
+        self.last_progress=s.copy(); self.last_step_time=now
         self.running=True
         for i,pub in enumerate(self.cmd_pub):
             if controlled[i]: pub.publish(Float32(data=float(result.u[i])))

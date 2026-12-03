@@ -74,24 +74,6 @@ def poses_along_path(points: list, n: int) -> list:
     return poses
 
 
-def poses_along_straight(points: list, n: int) -> list:
-    """Place cars in order along the open waypoint polyline, with no wrap-around."""
-    pts=[(points[k],points[k+1]) for k in range(0,len(points),2)]
-    segs=[]; total=0.0
-    for a,b in zip(pts[:-1],pts[1:]):
-        length=math.dist(a,b); segs.append((a,b,length)); total+=length
-    poses=[]
-    spacing=total/(n+1)
-    for i in range(n):
-        distance=total-i*spacing
-        for (x0,y0),(x1,y1),length in segs:
-            if distance<=length:
-                t=max(0.0,min(1.0,distance/length))
-                poses.append((x0+t*(x1-x0),y0+t*(y1-y0),math.atan2(y1-y0,x1-x0)))
-                break
-            distance-=length
-    return poses
-
 def parse_names(text: str) -> list:
     """'nichita_a, nichita_b' -> ['nichita_a', 'nichita_b'] ('' -> [])."""
     return [n.strip() for n in str(text).split(",") if n.strip()]
@@ -229,8 +211,10 @@ def main(
     assert track in ("loop", "ring", "straight"), f"track must be 'loop', 'straight', or 'ring', not {track!r}"
     on_ring = track == "ring"
     on_straight = track == "straight"
-    route_points = ([coord for xy in reversed(list(zip(POINTS[::2], POINTS[1::2]))) for coord in xy]
-                    if on_straight else POINTS)
+    # Keep the waypoint order used by the path follower (counter-clockwise).
+    # Repeat the first point so the MPC can project progress across the closing
+    # segment without treating a lap boundary as a jump back to s=0.
+    route_points = POINTS + POINTS[:2] if on_straight else POINTS
     assert not mpc or (follow and (on_ring or on_straight) and is_sim), \
         "mpc:=true needs follow:=true and track:=ring or straight (sim)"
     ring = [float(ring_center_x), float(ring_center_y), float(ring_radius) if on_ring else 0.0]
@@ -284,7 +268,7 @@ def main(
         if on_ring:
             slots = poses_on_ring(*ring, total_slots)
         elif on_straight:
-            slots = poses_along_straight(route_points, total_slots)
+            slots = poses_along_path(route_points, total_slots)
         elif total_slots == 1:
             slots = [(initial_pose_x, initial_pose_y, initial_pose_a)]
         else:
