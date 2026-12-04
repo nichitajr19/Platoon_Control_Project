@@ -104,7 +104,7 @@ LAUNCH_ARGS=(
     wait_for_go:=true use_foxglove:=false use_lidar:=false
     lights:=true light_count:=1 light_alpha:=0.0
     light_red_time:=20.0 light_yellow_time:=2.0 light_green_time:=5.0
-    start_at_light:=true light_stand_off:=0.65 spacing:=1.7 initial_gap:=1.7 target_velocity:=1.2
+    start_at_light:=true light_stand_off:=0.60 spacing:=1.7 initial_gap:=1.7 target_velocity:=1.2
     idm_time_gap:=0.8 idm_accel:=1.0 lead_strategy:=minimum_time
     map_obstacle_stop:=false
 )
@@ -113,7 +113,7 @@ if [[ "$CONTROLLER" == "mpc" ]]; then
     # predecessor speed matching so followers can accelerate through the green.
     LAUNCH_ARGS+=(mpc:=true mpc_enabled:=true mpc_v_ref:=1.2 mpc_gap_ref:=1.7
         mpc_q_v:=1.5 mpc_q_g:=0.5 mpc_q_dv:=0.75 mpc_r_du:=4.0
-        mpc_rho1:=3000.0 mpc_rho2:=3000.0)
+        mpc_rho1:=1000.0 mpc_rho2:=1000.0)
 else
     LAUNCH_ARGS+=(mpc:=false)
 fi
