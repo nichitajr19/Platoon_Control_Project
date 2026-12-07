@@ -25,7 +25,6 @@ back to the IDM, and the MPC restarts from scratch when the states come back.
     ros2 run my_examples ring_mpc_node.py --ros-args -p n_vehicles:=7
     ros2 topic pub --once /mpc/enable std_msgs/msg/Bool "{data: false}"   # IDM again
 """
-import json
 import math
 import time
 
@@ -35,6 +34,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
 
 from my_examples.ring_mpc import MPCConfig, RingMPC, ring_gaps_from_xy
+from v2v_receiver import parse_states   # sibling script, as in v2v_stack.py
 
 MPC_PARAMS = ('horizon', 'theta', 'latency', 'tau', 'a_acc', 'a_dec', 'v_max', 'v_ref',
               'd_min', 'h_safe', 'q_v', 'q_g', 'q_dv', 'r_du', 'w_term', 'rho1', 'rho2')
@@ -108,14 +108,19 @@ class RingMPCNode(Node):
     # ------------------------------------------------------------ inputs
     def on_json(self, msg):
         try:
-            d = json.loads(msg.data)
-            i = self.idx.get(d['vehicle_id'])
-            if i is None:
-                return
-            self.state[i] = (float(d['position_x']), float(d['position_y']), float(d['yaw']),
-                             float(d['velocity']), float(d['timestamp']), time.monotonic())
-        except (ValueError, KeyError, TypeError) as e:
+            states = parse_states(msg.data)     # one object, or an array (v2v_batcher.py)
+        except ValueError as e:
             self.get_logger().warn(f'bad V2V JSON: {e}', throttle_duration_sec=5.0)
+            return
+        for d in states:
+            try:
+                i = self.idx.get(d['vehicle_id'])
+                if i is None:
+                    continue
+                self.state[i] = (float(d['position_x']), float(d['position_y']), float(d['yaw']),
+                                 float(d['velocity']), float(d['timestamp']), time.monotonic())
+            except (ValueError, KeyError, TypeError) as e:
+                self.get_logger().warn(f'bad V2V JSON: {e}', throttle_duration_sec=5.0)
 
     def on_cap(self, i, msg):
         self.cap[i] = msg.data

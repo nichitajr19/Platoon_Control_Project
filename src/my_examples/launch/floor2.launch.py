@@ -236,6 +236,8 @@ def main(
     mpc_r_du: float = 5.0,            # straight MPC: command change penalty
     mpc_rho1: float = 1000.0,         # straight MPC: linear safety slack penalty
     mpc_rho2: float = 1000.0,         # straight MPC: quadratic safety slack penalty
+    mpc_robust_stop: bool = False,    # straight MPC: soft stop lines, yellow dilemma zone, no command
+                                      # when the solver fails (False = original behaviour)
     initial_gap: float = 1.5,         # straight track: bumper gap at startup [m]
     spacing: float = 1.7,             # loop queue: bumper gap between stopped cars [m]
     start_at_light: bool = False,     # queue all cars upstream of light_a
@@ -267,6 +269,7 @@ def main(
     mpc = str(mpc).lower() in ("true", "1", "yes")
     mpc_enabled = str(mpc_enabled).lower() in ("true", "1", "yes")
     start_at_light = str(start_at_light).lower() in ("true", "1", "yes")
+    mpc_robust_stop = str(mpc_robust_stop).lower() in ("true", "1", "yes")
     names_arg = parse_names(vehicle_names)
     if names_arg:
         assert len(set(names_arg)) == len(names_arg), f"duplicated names in vehicle_names: {names_arg}"
@@ -483,7 +486,8 @@ def main(
                         "latency": float(mpc_latency), "gap_ref": float(mpc_gap_ref),
                         "q_v": float(mpc_q_v), "q_g": float(mpc_q_g),
                         "q_dv": float(mpc_q_dv), "r_du": float(mpc_r_du),
-                        "rho1": float(mpc_rho1), "rho2": float(mpc_rho2)})
+                        "rho1": float(mpc_rho1), "rho2": float(mpc_rho2),
+                        "robust_stop": mpc_robust_stop})
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:

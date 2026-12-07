@@ -107,6 +107,27 @@ publishing. If the MPC node fails to import OSQP, each follower automatically us
 The automatic `straight_test.sh ... mpc ...` runner checks for `/mpc/status` and prints the launch
 log if the MPC node did not start.
 
+### Robust stop lines (`mpc_robust_stop:=true`)
+
+With the default (`false`) the stop line is a hard bound on the predicted progress. When a car
+can no longer stop before it (red at 1.0 m or 0.6 m at 1.2 m/s, or a car stopped 0.4 m before
+the line) the QP is primal infeasible at every step, and the node sends `u = v` (or `u = 0`) to
+**every** car. `mpc_robust_stop:=true` changes four things (offline checks in
+`test/test_straight_mpc.py`):
+
+1. the stop line is soft (slack weight `rho_stop`, default 1e4) and only for the steps after the
+   dead time, j >= d+1: the first d predicted positions are already fixed;
+2. dilemma zone on yellow (`YR`, going to red): a car with
+   `s0 + v*(theta+latency) + v^2/(2*a_dec)` past the stop point goes through, and keeps going if
+   the light turns red before it reaches the line;
+3. a car is held by a line while its front bumper is before the line (`s0 + L/2 <= line`), at the
+   stop point `line - L/2 - stop_buffer`; between the stop point and the line the soft bound keeps
+   a stopped car still instead of letting it drive into the red;
+4. if the solver fails with no previous plan, or more than `max_fail` (5) times in a row, nothing
+   is published: the followers go back to their IDM after `mpc_timeout` (0.3 s).
+
+The node also reads the batched JSON arrays of `v2v_batcher.py` (cars on other machines).
+
 ### Diagnose a slow leader in a manual run
 
 Your local traffic-light edit sets `RED_TIME` to 12 s. MPC treats red and both yellow phases as

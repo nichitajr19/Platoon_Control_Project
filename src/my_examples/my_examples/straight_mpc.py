@@ -5,6 +5,18 @@ ring controller. Positions are absolute path progress: vehicle zero is the
 leader and there is no wrap-around. Traffic lights are represented by linear
 upper bounds on predicted progress. Gap and speed matching costs are removed
 for any pair split by an active red/yellow stop line.
+
+robust_stop (default False = the original behaviour) changes the stop lines:
+  (a) the stop line is soft (heavy slack, rho_stop) and only for the steps j >= d+1:
+      the first d steps are already fixed by the commands in the dead time;
+  (b) dilemma zone on yellow (light going red): a car that cannot stop before the
+      stop point any more, s0 + v*(theta+latency) + v^2/(2*a_dec) > bound, passes
+      without the constraint, and keeps passing if the light turns red;
+  (c) a car is held by a line while its front bumper is not past it
+      (s0 + car_len/2 <= line); the bound is the stop point line - car_len/2 - stop_buffer;
+  (d) if the solver fails with no previous plan, or more than max_fail times in a row,
+      the result is not valid (valid=False): the node does not publish and the
+      followers go back to their IDM after mpc_timeout.
 """
 import time
 from dataclasses import dataclass
@@ -39,6 +51,9 @@ class StraightMPCConfig:
     w_term: float = 5.0
     rho1: float = 1000.0
     rho2: float = 1000.0
+    robust_stop: bool = False   # soft stop lines, dilemma zone, no command on failure
+    rho_stop: float = 1.0e4     # robust_stop: linear and quadratic weight of the stop slack
+    max_fail: int = 5           # robust_stop: failed solves in a row before giving up
 
     @property
     def d(self):
@@ -56,6 +71,7 @@ class StraightMPCResult:
     s_plan: np.ndarray
     v_plan: np.ndarray
     g_plan: np.ndarray
+    valid: bool = True    # False: do not publish u (robust_stop only)
 
 
 class StraightMPC:
@@ -72,15 +88,47 @@ class StraightMPC:
         self.z = None
         self.last_u = None
         self.prev_sol = None
+        self.n_fail = 0             # failed solves in a row
+        self.passing = {}           # robust_stop: car -> stop lines it passes on yellow
+        self._blocks = []           # widths of the slack blocks after the inputs (H rows each)
 
     def reset(self):
         self.z = self.last_u = self.prev_sol = None
+        self.n_fail = 0
+        self.passing = {}
+
+    def _stop_bounds(self, s0, v, stops):
+        """robust_stop: bound on the progress of each car (None = free) from the stop
+        lines stops = [(line, yellow)], with the dilemma zone on yellow."""
+        c = self.cfg
+        react = c.theta + c.latency
+        bounds = []
+        for i in range(self.n):
+            front = s0[i] + c.car_len / 2
+            passing = {p for p in self.passing.get(i, set()) if front <= p + 1e-6}
+            held = []
+            for p, yellow in stops:
+                if front > p or round(p, 3) in passing:
+                    continue                       # past the line, or passing it
+                bound = p - c.car_len / 2 - c.stop_buffer
+                stop_at = s0[i] + v[i] * react + v[i] ** 2 / (2 * c.a_dec)
+                if yellow and stop_at > bound:
+                    passing.add(round(p, 3))       # cannot stop any more: go through
+                    continue
+                held.append(bound)
+            self.passing[i] = passing
+            bounds.append(min(held) if held else None)
+        return bounds
 
     def solve(self, positions, speeds, stop_lines=(), controlled=None, v_hold=None):
         c, n, H, d, nx = self.cfg, self.n, self.cfg.horizon, self.d, self.nx
         s0 = np.asarray(positions, float).reshape(n)
         v = np.maximum(0.0, np.asarray(speeds, float).reshape(n))
-        stops = [(float(pos), bool(active)) for pos, active in stop_lines if active]
+        # stop_lines: (line, active) or (line, active, yellow); yellow = going to red
+        stops = [(float(sl[0]), bool(sl[2]) if len(sl) > 2 else False)
+                 for sl in stop_lines if sl[1]]
+        robust = bool(c.robust_stop)
+        bounds = self._stop_bounds(s0, v, stops) if robust else None
         ctrl = np.ones(n, bool) if controlled is None else np.asarray(controlled, bool)
         hold = v.copy() if v_hold is None else np.asarray(v_hold, float).reshape(n)
         if self.z is None:
@@ -94,10 +142,15 @@ class StraightMPC:
         # QP layout stable even as traffic lights split and rejoin the train.
         n_gap = H * max(0, n - 1)
         off_e = off_u + H * n
-        nz = off_e + n_gap
+        # robust_stop: one stop slack per car and step (fixed layout, as the gap slacks)
+        n_stop = H * n if robust else 0
+        off_s = off_e + n_gap
+        nz = off_s + n_stop
+        self._blocks = [max(0, n - 1)] + ([n] if robust else [])
         X = lambda j, i, k: j*n*nx + i*nx + k
         U = lambda j, i: off_u + j*n + i
         E = lambda j, i: off_e + (j-1)*(n-1) + (i-1)
+        S = lambda j, i: off_s + (j-1)*n + i
 
         # Sparse quadratic objective, assembled from weighted least-squares rows.
         rr, cc, vv, weights, targets = [], [], [], [], []
@@ -114,7 +167,12 @@ class StraightMPC:
                 residual([(X(j, i, 1), 1.0)], c.q_v * wt, c.v_ref)
             for i in range(1, n):
                 # Split if any active stop line lies between follower and leader.
-                split = any(s0[i] < p <= s0[i-1] for p, _ in stops)
+                if robust:
+                    # split if the follower is held by a line its leader is not held by
+                    split = bounds[i] is not None and (bounds[i-1] is None or
+                                                       bounds[i-1] > bounds[i] + 1e-6)
+                else:
+                    split = any(s0[i] < p <= s0[i-1] for p, _ in stops)
                 if not split:
                     residual([(X(j, i-1, 0), 1.0), (X(j, i, 0), -1.0)],
                              c.q_g * wt, c.gap_ref + c.car_len)
@@ -129,11 +187,12 @@ class StraightMPC:
                     residual([(U(j, i), 1.0), (U(j-1, i), -1.0)], c.r_du)
         R = sp.csc_matrix((vv, (rr, cc)), shape=(len(weights), nz))
         w = np.asarray(weights)
-        ne = nz - off_e
-        P = 2 * R.T @ sp.diags(w) @ R + sp.diags(np.r_[np.zeros(off_e), 2*c.rho2*np.ones(ne)])
+        ne = off_s - off_e
+        P = 2 * R.T @ sp.diags(w) @ R + sp.diags(np.r_[np.zeros(off_e), 2*c.rho2*np.ones(ne),
+                                                       2*c.rho_stop*np.ones(n_stop)])
         P = sp.triu(P).tocsc()
         q = np.r_[-2 * np.asarray(R.T @ (w * np.asarray(targets))).reshape(-1)[:off_e],
-                  c.rho1*np.ones(ne)]
+                  c.rho1*np.ones(ne), c.rho_stop*np.ones(n_stop)]
 
         ar, ac, av, lo, hi = [], [], [], [], []
         def constraint(terms, lower=-np.inf, upper=np.inf):
@@ -172,7 +231,16 @@ class StraightMPC:
                                c.tau*c.a_acc if ctrl[i] else np.inf)
         # A stop line is a persistent upper bound for cars still upstream at solve time.
         stop_rows = []
-        for i in range(n):
+        if robust:
+            for e in range(off_s, nz):
+                constraint([(e, 1.0)], 0.0, np.inf)
+            for i in range(n):
+                if bounds[i] is None:
+                    continue
+                for j in range(d + 1, H + 1):     # s(j) for j <= d is fixed already
+                    stop_rows.append((len(lo), i, j, bounds[i]))
+                    constraint([(X(j, i, 0), 1.0), (S(j, i), -1.0)], upper=bounds[i])
+        for i in range(n if not robust else 0):
             active = [p-c.car_len/2-c.stop_buffer for p, _ in stops if s0[i] <= p]
             if active:
                 bound = min(active)
@@ -190,27 +258,37 @@ class StraightMPC:
         elapsed = time.perf_counter()-t0
         status = str(result.info.status)
         ok = status in ('solved','solved inaccurate') and result.x is not None and np.all(np.isfinite(result.x))
+        self.n_fail = 0 if ok else self.n_fail + 1
         if ok:
             sol = result.x
             self.prev_sol = sol.copy()
+        elif robust and self.n_fail > c.max_fail:
+            sol = None                    # the old plan is too old: give up until a solve works
+            self.prev_sol = None
         elif self.prev_sol is not None and len(self.prev_sol) == nz:
             sol = self._shift(self.prev_sol)
             self.prev_sol = sol.copy()
         else:
             sol = None
+        valid = not (robust and sol is None)
         if sol is None:
             u0 = v.copy(); splan = np.tile(s0,(H+1,1)); vplan=np.tile(v,(H+1,1)); slack=0.0
         else:
             u0 = np.clip(sol[off_u:off_e].reshape(H,n)[0],0,c.v_max)
             states = sol[:off_u].reshape(H+1,n,nx)
             splan, vplan = states[:,:,0], states[:,:,1]
-            slack = float(max(0.0, np.max(sol[off_e:]))) if ne else 0.0
+            slack = float(max(0.0, np.max(sol[off_e:]))) if nz > off_e else 0.0
         u0[~ctrl] = hold[~ctrl]
-        if d:
+        if not valid:
+            # nothing is published: the cars follow their IDM, so the commands in the dead
+            # time are unknown; assume they hold their speed
+            self.z = np.tile(v[:, None], (1, d))
+        elif d:
             self.z = np.column_stack([u0,self.z[:,:-1]])
         self.last_u = u0.copy()
         gaps = np.column_stack([np.full(H+1,np.nan), splan[:,:-1]-splan[:,1:]-c.car_len])
-        return StraightMPCResult(u0,ok,status,elapsed,int(result.info.iter),slack,splan,vplan,gaps)
+        return StraightMPCResult(u0,ok,status,elapsed,int(result.info.iter),slack,splan,vplan,gaps,
+                                 valid)
 
     def _shift(self, sol):
         H,n,nx=self.cfg.horizon,self.n,self.nx
@@ -219,9 +297,12 @@ class StraightMPC:
         out[:off_u]=np.vstack([x[1:],x[-1:]]).ravel()
         u=sol[off_u:off_e].reshape(H,n)
         out[off_u:off_e]=np.vstack([u[1:],u[-1:]]).ravel()
-        if len(sol)>off_e:
-            e=sol[off_e:].reshape(H,max(0,n-1))
-            out[off_e:]=np.vstack([e[1:],e[-1:]]).ravel()
+        start=off_e
+        for width in self._blocks:          # slack blocks, H rows each
+            if width and len(sol)>=start+H*width:
+                e=sol[start:start+H*width].reshape(H,width)
+                out[start:start+H*width]=np.vstack([e[1:],e[-1:]]).ravel()
+            start+=H*width
         return out
 
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """ROS 2 adapter for the open-lane centralized platooning MPC."""
-import json
 import time
 
 import numpy as np
@@ -9,10 +8,12 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
 
 from my_examples.straight_mpc import StraightMPC, StraightMPCConfig, project_to_path
+from v2v_receiver import parse_states   # one JSON object, or an array (v2v_batcher.py)
 
 
 PARAMS = ('horizon','theta','latency','tau','a_acc','a_dec','v_max','v_ref','gap_ref',
-          'stop_buffer','d_min','h_safe','q_v','q_g','q_dv','r_du','w_term','rho1','rho2')
+          'stop_buffer','d_min','h_safe','q_v','q_g','q_dv','r_du','w_term','rho1','rho2',
+          'robust_stop','rho_stop','max_fail')
 
 
 class StraightMPCNode(Node):
@@ -74,12 +75,17 @@ class StraightMPCNode(Node):
 
     def on_json(self,msg):
         try:
-            d=json.loads(msg.data); i=self.idx.get(d['vehicle_id'])
-            if i is not None:
-                self.states[i]=(float(d['position_x']),float(d['position_y']),float(d['yaw']),
-                                float(d['velocity']),float(d['timestamp']),time.monotonic())
-        except (ValueError,KeyError,TypeError) as e:
-            self.get_logger().warn(f'bad V2V JSON: {e}',throttle_duration_sec=5.0)
+            states=parse_states(msg.data)
+        except ValueError as e:
+            self.get_logger().warn(f'bad V2V JSON: {e}',throttle_duration_sec=5.0); return
+        for d in states:
+            try:
+                i=self.idx.get(d['vehicle_id'])
+                if i is not None:
+                    self.states[i]=(float(d['position_x']),float(d['position_y']),float(d['yaw']),
+                                    float(d['velocity']),float(d['timestamp']),time.monotonic())
+            except (ValueError,KeyError,TypeError) as e:
+                self.get_logger().warn(f'bad V2V JSON: {e}',throttle_duration_sec=5.0)
 
     def on_cap(self,i,msg): self.caps[i]=float(msg.data)
     def on_light(self,name,msg): self.light_state[name]=msg.data
@@ -128,21 +134,27 @@ class StraightMPCNode(Node):
         # A light repeats once per lap. Pass the nearby copies to the open
         # progress QP so a car crossing the path origin cannot acquire a stop
         # constraint from the previous lap.
-        active_positions=([pos for name,pos in zip(self.light_names,self.light_s)
+        # (position, yellow going to red): the yellow flag is used by robust_stop only
+        active_positions=([(pos,self.light_state.get(name,'Rd')=='YR')
+                           for name,pos in zip(self.light_names,self.light_s)
                            if self.light_state.get(name,'Rd') in ('Rd','YG','YR')]
                           if self.use_lights else [])
         horizon_distance=self.mpc.cfg.horizon*self.mpc.cfg.dt*self.mpc.cfg.v_max
         lo_lap=int(np.floor((float(s.min())-self.path_length)/self.path_length))
         hi_lap=int(np.ceil((float(s.max())+horizon_distance)/self.path_length))
-        stops=[(pos+lap*self.path_length,True) for pos in active_positions
+        stops=[(pos+lap*self.path_length,True,yellow) for pos,yellow in active_positions
                for lap in range(lo_lap,hi_lap+1)]
         result=self.mpc.solve(s,v,stops,controlled,hold)
         if not result.ok:
             self.get_logger().warn(f'OSQP solve failed: {result.status}',throttle_duration_sec=2.0)
         self.last_progress=s.copy(); self.last_step_time=now
         self.running=True
+        if not result.valid:
+            # robust_stop: no plan to send; the followers go back to the IDM after mpc_timeout
+            self.get_logger().warn('no valid MPC plan: nothing published, the IDM drives',
+                                   throttle_duration_sec=2.0)
         for i,pub in enumerate(self.cmd_pub):
-            if controlled[i]: pub.publish(Float32(data=float(result.u[i])))
+            if controlled[i] and result.valid: pub.publish(Float32(data=float(result.u[i])))
         self.t_pub.publish(Float32(data=1000*result.solve_time))
         self.slack_pub.publish(Float32(data=result.max_slack))
         self.status_pub.publish(String(data=result.status))
