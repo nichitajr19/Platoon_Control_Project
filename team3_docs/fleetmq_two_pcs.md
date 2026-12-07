@@ -83,7 +83,26 @@ ros2 launch my_examples floor2.launch.py track:=ring follow:=true wait_for_go:=t
 ```
 
 Start: on each PC, `ros2 run my_examples go.py 2` (the two PCs within a few seconds of each
-other).
+other). Or start all the machines from one with `go_all.py` (below).
+
+### One go for all the machines (go_all.py)
+
+`go_all.py` publishes `/go` here and a JSON go (`{"go_id", "stamp"}`) on its `--topic` for 2 s.
+On the other machines `go_relay.py`, started by the launch with `remote_go_topics`, publishes
+`/go` once per go id. A go older than 3 s, or sent before the relay started, is ignored, so a
+machine that connects later does not start on an old go (FleetMQ keeps the last message). The
+clocks of the machines must agree within about 3 s (`max_age` of `go_relay`).
+
+```bash
+# launch on each machine with its own go topic and the others'
+#   PC nichita:  go_topic:=/nichita/go_json remote_go_topics:=/stefano/go_json
+#   PC stefano:  go_topic:=/stefano/go_json remote_go_topics:=/nichita/go_json
+ros2 run my_examples go_all.py 2 --topic /nichita/go_json    # on nichita: starts both PCs
+```
+
+Add the go topics to the FleetMQ config (type `std_msgs/msg/String`): each machine publishes its
+`go_topic` and subscribes to the other machines' ones. The launch passes them to the older bridge
+too, comma separated (not tested with the older bridge).
 
 | Argument | Meaning |
 |---|---|
@@ -93,6 +112,8 @@ other).
 | `v2v_topic` | JSON topic of this PC's cars (sent by FleetMQ) |
 | `remote_v2v_topic` | JSON topic of the other PC's cars (received from FleetMQ) |
 | `first_leader` | car of the other PC that this PC's first car follows. Leave it out and the first car leads alone |
+| `go_topic` | JSON go topic `go_all.py` sends on from this machine (FleetMQ publish) |
+| `remote_go_topics` | JSON go topics of the other machines, comma separated: `go_relay.py` turns them into `/go` |
 
 Defaults (`vehicle_names` empty, `total_slots` 0, `v2v_topic` `/team3/v2v/state_json`) give the
 old behaviour on one PC.

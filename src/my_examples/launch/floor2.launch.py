@@ -254,6 +254,9 @@ def main(
     v2v_topic: str = V2V_TOPIC,       # follow: JSON topic this PC's cars publish on (one per PC with FleetMQ)
     remote_v2v_topic: str = "",       # JSON topic of the other PC's cars (arriving through FleetMQ); '' = none
     first_leader: str = "",           # follow: car of the other PC that this PC's first car follows ('' = none)
+    go_topic: str = "",               # JSON go topic go_all.py sends on from this machine (FleetMQ); '' = none
+    remote_go_topics: str = "",       # JSON go topics of the other machines, comma separated: go_relay.py
+                                      # turns them into /go here; '' = none
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -511,10 +514,20 @@ def main(
         # Older images have a bridge that takes the topics from these parameters instead
         # (names without the leading "/", as in the web app); the newer one ignores them.
         # Unbuffered: the bridge prints its topics ("Publish topics : [...]") with print().
+        # The go topics are added only when given (comma separated: not tested with the
+        # older bridge, the newer one takes the topics from the web app config).
+        pub_topics = [v2v_topic] + ([str(go_topic).strip()] if str(go_topic).strip() else [])
+        sub_topics = [str(remote_v2v_topic)] + parse_names(remote_go_topics)
         bl.node("ros_fmq_bridge", "bridge_node", name="fleetmq_bridge",
-                params={"publishTopics": v2v_topic.strip().lstrip("/"),
-                        "subscribeTopics": str(remote_v2v_topic).strip().lstrip("/")},
+                params={"publishTopics": ",".join(t.strip().lstrip("/") for t in pub_topics),
+                        "subscribeTopics": ",".join(t.strip().lstrip("/") for t in sub_topics)},
                 env={"PYTHONUNBUFFERED": "1"})
+
+    # Start signal from the other machines: go_all.py there -> FleetMQ -> go_relay.py -> /go here
+    go_topic = str(go_topic).strip()
+    remote_go = parse_names(remote_go_topics)
+    if remote_go:
+        bl.node("my_examples", "go_relay.py", name="go_relay", params={"go_topics": remote_go})
 
     # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
     if remote_v2v_topic and (follow or not is_sim):
