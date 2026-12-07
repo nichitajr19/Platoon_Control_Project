@@ -321,6 +321,8 @@ class static_path_follower(rx.Node):
                                    f"(IDM if older than {float(self.mpc_timeout):.2f} s)")
         # IDM gap actually used [m] (bumper to bumper), for the metrics; -1 = no leader
         self.gap_pub = self.create_publisher(Float32, 'idm/gap', 10)
+        self.vlight_pub = self.create_publisher(Float32, 'idm/v_light', 10)
+        self.vfollow_pub = self.create_publisher(Float32, 'idm/v_follow', 10)
         self.gap = -1.0
         # active speed cap from set_speed [m/s], -1 = none (to see the disturbance in the bags)
         self.cap_pub = self.create_publisher(Float32, 'idm/speed_cap', 10)
@@ -475,6 +477,8 @@ class static_path_follower(rx.Node):
             if v_mpc is not None:
                 velocity_follow = v_mpc
 
+        self.vlight_pub.publish(Float32(data=float(velocity_light)))
+        self.vfollow_pub.publish(Float32(data=float(velocity_follow)))
         velocity = min(velocity_light, velocity_follow)
         if self.speed_override is not None:
             velocity = min(velocity, self.speed_override)
@@ -510,9 +514,9 @@ class static_path_follower(rx.Node):
     def velocity_control(self, strategy, x, y, x_front, y_front, v_front):
         # Output the target velocity based on the selected strategy
         if strategy == "minimum_time":
-            if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < 0.8 and x < self.traffic_light_pos_a[0]:
+            if "light_a" in self.light_names and self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < 0.8 and x < self.traffic_light_pos_a[0]:
                 velocity = 0.0
-            elif self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < 0.8 and x < self.traffic_light_pos_b[0]:
+            elif "light_b" in self.light_names and self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < 0.8 and x < self.traffic_light_pos_b[0]:
                 velocity = 0.0
             else:
                 velocity = self.target_velocity
@@ -534,11 +538,11 @@ class static_path_follower(rx.Node):
 
             first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
 
-            if self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < working_distance and x < self.traffic_light_pos_a[0]:
+            if "light_a" in self.light_names and self.traffic_light_state_a == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a) < working_distance and x < self.traffic_light_pos_a[0]:
                 distance_to_light = np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_a)
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity ** 2) / (2 * np.sqrt(acceleration * b))
                 second_term_acceleration = -acceleration * (s_star / max(distance_to_light, 1e-6)) ** 2
-            elif self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < working_distance and x < self.traffic_light_pos_b[0]:
+            elif "light_b" in self.light_names and self.traffic_light_state_b == 0 and np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b) < working_distance and x < self.traffic_light_pos_b[0]:
                 distance_to_light = np.linalg.norm(np.array([x, y]) - self.traffic_light_pos_b)
                 s_star = safe_distance + (self.last_velocity * reaction_time) + (self.last_velocity ** 2) / (2 * np.sqrt(acceleration * b))
                 second_term_acceleration = -acceleration * (s_star / max(distance_to_light, 1e-6)) ** 2
