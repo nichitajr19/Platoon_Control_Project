@@ -340,8 +340,8 @@ def main(
     # Repeat the first point so the MPC can project progress across the closing
     # segment without treating a lap boundary as a jump back to s=0.
     route_points = POINTS + POINTS[:2] if on_straight else POINTS
-    assert not mpc or (follow and (on_ring or on_straight) and is_sim), \
-        "mpc:=true needs follow:=true and track:=ring or straight (sim)"
+    assert not mpc or (follow and (on_ring or on_straight)), \
+        "mpc:=true needs follow:=true and track:=ring or straight"
     ring = [float(ring_center_x), float(ring_center_y), float(ring_radius) if on_ring else 0.0]
     if on_ring:
         # the lights stand on the loop, not on the ring: a red light would stop the cars
@@ -362,7 +362,23 @@ def main(
         return mpc and (not mpc_sel or name in mpc_sel)
 
     if not is_sim:
-        names = [names_arg[0] if names_arg else "svea_real"]
+        assert len(names_arg) <= 1, f"is_sim:=false is one car: vehicle_names={names_arg}"
+        real_name = names_arg[0] if names_arg else "svea_real"
+        names = [real_name]
+        # On the ring the real car takes its slot, as a simulated car would (unless a pose
+        # is given): print it, it is where the car must be put down.
+        default_pose = [float(initial_pose_x), float(initial_pose_y), float(initial_pose_a)] == \
+            [-7.4, -15.4, 0.9]
+        if on_ring and default_pose:
+            initial_pose_x, initial_pose_y, initial_pose_a = \
+                poses_on_ring(*ring, total_slots)[first_slot]
+        print(f"real car {real_name}: initial pose x={float(initial_pose_x):.2f} "
+              f"y={float(initial_pose_y):.2f} yaw={float(initial_pose_a):.2f} rad "
+              f"({math.degrees(float(initial_pose_a)):.0f} deg)"
+              + (f", ring slot {first_slot} of {total_slots}" if on_ring and default_pose else ""))
+        if os.environ.get("ROS_AUTOMATIC_DISCOVERY_RANGE", "").upper() != "LOCALHOST":
+            print("several real SVEAs (all in the 'self' namespace) must not share DDS: "
+                  "export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST on each car")
 
         # Start SVEA in real-world mode
         bl.include("svea_core", "svea.launch.py",
@@ -375,48 +391,52 @@ def main(
         # The SVEA launch system is built to be compatible with multiple SVEAs running simultaneously.
         # Default name is "self", so to add the static_path_follower node we need to namespace accordingly.
         with bl.group("self"):
-        
-            bl.node("my_examples", "static_path_follower.py",
-                    name="static_path_follower",
-                    params={'points': POINTS, 
-                            'is_sim': is_sim,
-                            'target_velocity': target_velocity,
-                            'fillet_radius': fillet_radius,
-                            'real_ld': real_ld,
-                            'speed_mode': speed_mode,
-                            'light_pos': active_light_pos,
-                            'light_names': active_light_names,
-                            'wait_for_go': wait_for_go,
-                            'ring': ring,
-                            'map_obstacle_stop': map_obstacle_stop and not on_ring})
-            
-            bl.node("my_examples", "acc_estimator.py",
-                    name="acc_estimator",
-                    params={'cutoff_hz': 1.0})
+            if follow:
+                # the same car following as a simulated car: IDM on first_leader (or alone),
+                # or the MPC command on /self/mpc/cmd; V2V name real_name, namespace self
+                add_car_following(bl, real_name, first_leader or None,
+                                  dict(car_p, mpc=commanded(real_name)), True,
+                                  remote_v2v_topic if first_leader else "", ns="self")
+                print(f"real car {real_name}: follows {first_leader or 'nobody (leads)'}"
+                      f", speed from {'the MPC' if commanded(real_name) else 'the IDM'}")
+            else:
+                bl.node("my_examples", "static_path_follower.py",
+                        name="static_path_follower",
+                        params={'points': POINTS,
+                                'is_sim': is_sim,
+                                'target_velocity': target_velocity,
+                                'fillet_radius': fillet_radius,
+                                'real_ld': real_ld,
+                                'speed_mode': speed_mode,
+                                'light_pos': active_light_pos,
+                                'light_names': active_light_names,
+                                'wait_for_go': wait_for_go,
+                                'ring': ring,
+                                'map_obstacle_stop': map_obstacle_stop and not on_ring})
 
-            # V2V of the real car: its state as JSON (vehicle_id = the one name in
-            # vehicle_names, the namespace stays "self"); with first_leader also the
-            # leader's state and the link monitor. Only the JSON: the old follower above
-            # does not use the leader yet.
-            if names_arg or remote_topics:
-                assert len(names_arg) <= 1, f"is_sim:=false is one car: vehicle_names={names_arg}"
-                real_name = names_arg[0] if names_arg else "svea_real"
-                bl.node("my_examples", "v2v_stack.py", name="v2v",
-                        params={"in_topic": "/self/odometry/local",
-                                "in_acc_topic": "/self/estimated_acc",
-                                "cap_topic": "/self/idm/speed_cap",
-                                "json_topic": car_topic,
-                                "leader_json_topic": remote_v2v_topic if first_leader else "",
-                                "vehicle_id": real_name,
-                                "leader_id": first_leader,
-                                "out_pose_topic": "leader/pose",
-                                "out_vel_topic": "leader/velocity",
-                                "out_acc_topic": "leader/acc",
-                                "topic": "leader/pose",          # link monitor
-                                "timeout": 0.5,
-                                "recover_n": 3})
-                print(f"real car: V2V as {real_name} on {car_topic}"
-                      + (f", leader {first_leader} on {remote_v2v_topic}" if first_leader else ""))
+                bl.node("my_examples", "acc_estimator.py",
+                        name="acc_estimator",
+                        params={'cutoff_hz': 1.0})
+
+                # V2V of the real car without car following: its state as JSON, and with
+                # first_leader the leader's state and the link monitor
+                if names_arg or remote_topics:
+                    bl.node("my_examples", "v2v_stack.py", name="v2v",
+                            params={"in_topic": "/self/odometry/local",
+                                    "in_acc_topic": "/self/estimated_acc",
+                                    "cap_topic": "/self/idm/speed_cap",
+                                    "json_topic": car_topic,
+                                    "leader_json_topic": remote_v2v_topic if first_leader else "",
+                                    "vehicle_id": real_name,
+                                    "leader_id": first_leader,
+                                    "out_pose_topic": "leader/pose",
+                                    "out_vel_topic": "leader/velocity",
+                                    "out_acc_topic": "leader/acc",
+                                    "topic": "leader/pose",          # link monitor
+                                    "timeout": 0.5,
+                                    "recover_n": 3})
+                    print(f"real car: V2V as {real_name} on {car_topic}"
+                          + (f", leader {first_leader} on {remote_v2v_topic}" if first_leader else ""))
 
 
     if is_sim:

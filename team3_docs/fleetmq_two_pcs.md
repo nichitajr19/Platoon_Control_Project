@@ -152,8 +152,11 @@ With `is_sim:=false` the launch starts, in the `self` namespace, the V2V nodes o
 `remote_v2v_topic` the batcher, the bridge and the markers. The JSON name of the car is the one
 name in `vehicle_names` (default `svea_real`).
 
-The car still drives with the old `static_path_follower.py`: it does **not** follow the remote
-leader yet. With `wait_for_go:=true` it stays still until `/go`; keep the wheels off the ground.
+Without `follow:=true` the car drives with the old `static_path_follower.py` and does **not**
+follow the remote leader. With `follow:=true` it runs the same car following as a simulated car
+(IDM on `first_leader`, or the MPC), see [v2v_two_pcs_summary.md](v2v_two_pcs_summary.md)
+section 6. With `wait_for_go:=true` it stays still until `/go`; keep the wheels off the ground.
+`remote_v2v_topic` can list several topics, comma separated (3 or more machines).
 
 ```bash
 # SVEA (FleetMQ role svea2: publishes svea2/v2v/state_json, receives stefano/v2v/state_json)
