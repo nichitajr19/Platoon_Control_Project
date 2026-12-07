@@ -119,3 +119,43 @@ ros2 topic echo /nichita_a/v2v_link_monitor/link_ok   # true = the remote leader
   (floor2.launch.py).
 - **Car followed is too close or too far at the start:** the two simulations start when each
   PC runs `go.py`. Run both at about the same time.
+- **Stream `Exited (0)` a few seconds after the start:** `sudo docker logs --tail 50 fmq-stream-1`.
+  "Device ... is not assigned to a role in the configuration ..." means that the role of this
+  machine has 0 machines in the config (dashboard, Involved roles): assign the device to it.
+
+## 5. A real SVEA as the other side
+
+A real SVEA can take the place of one PC (tested on 2026-12-04 with svea2 and Stefano's PC).
+With `is_sim:=false` the launch starts, in the `self` namespace, the V2V nodes of the car
+(`v2v_stack.py`: gate, and with `first_leader` also the receiver and the link monitor), and with
+`remote_v2v_topic` the batcher, the bridge and the markers. The JSON name of the car is the one
+name in `vehicle_names` (default `svea_real`).
+
+The car still drives with the old `static_path_follower.py`: it does **not** follow the remote
+leader yet. With `wait_for_go:=true` it stays still until `/go`; keep the wheels off the ground.
+
+```bash
+# SVEA (FleetMQ role svea2: publishes svea2/v2v/state_json, receives stefano/v2v/state_json)
+ros2 launch my_examples floor2.launch.py is_sim:=false wait_for_go:=true \
+    initial_pose_x:=-2.31 initial_pose_y:=-6.49 initial_pose_a:=0.96 \
+    vehicle_names:=svea2 first_leader:=stefano_b \
+    v2v_topic:=/svea2/v2v/state_json remote_v2v_topic:=/stefano/v2v/state_json
+
+# PC: its cars on a closed ring; the SVEA only appears in the markers
+ros2 launch my_examples floor2.launch.py track:=ring follow:=true wait_for_go:=true \
+    use_lidar:=false use_acc_estimator:=false \
+    vehicle_names:=stefano_a,stefano_b total_slots:=2 \
+    v2v_topic:=/stefano/v2v/state_json remote_v2v_topic:=/svea2/v2v/state_json
+```
+
+Checks on the SVEA:
+
+```bash
+ros2 topic hz /svea2/v2v/state_json_local        # 10 Hz: the gate converts self/odom -> map
+ros2 topic hz /stefano/v2v/state_json            # the PC arrives
+ros2 topic echo /self/v2v_link_monitor/link_ok   # true
+```
+
+The odometry of the real car is in `self/odom`, so the gate converts it to `map` with tf. One
+`cannot convert self/odom -> map` warning right after the start is normal; if it repeats, check
+`ros2 run tf2_ros tf2_echo map self/odom` (localization).

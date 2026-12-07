@@ -174,7 +174,7 @@ def main(
     mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
     mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
     # --- cars split over several PCs (FleetMQ), see team3_docs/fleetmq_two_pcs.md
-    vehicle_names: str = "",          # sim: car names, comma separated ('' = svea_a, svea_b, ...); sets n_vehicles
+    vehicle_names: str = "",          # car names, comma separated ('' = svea_a, ...); sets n_vehicles. Real car: its V2V name
     total_slots: int = 0,             # sim: cars on ALL the PCs: the spacing is computed for this many (0 = n_vehicles)
     first_slot: int = 0,              # sim: slot of this PC's first car (0 = first PC; 2 = after 2 cars of the other PC)
     v2v_topic: str = V2V_TOPIC,       # follow: JSON topic this PC's cars publish on (one per PC with FleetMQ)
@@ -251,6 +251,29 @@ def main(
             bl.node("my_examples", "acc_estimator.py",
                     name="acc_estimator",
                     params={'cutoff_hz': 1.0})
+
+            # V2V of the real car: its state as JSON (vehicle_id = the one name in
+            # vehicle_names, the namespace stays "self"); with first_leader also the
+            # leader's state and the link monitor. Only the JSON: the old follower above
+            # does not use the leader yet.
+            if names_arg or remote_v2v_topic:
+                assert len(names_arg) <= 1, f"is_sim:=false is one car: vehicle_names={names_arg}"
+                real_name = names_arg[0] if names_arg else "svea_real"
+                bl.node("my_examples", "v2v_stack.py", name="v2v",
+                        params={"in_topic": "/self/odometry/local",
+                                "in_acc_topic": "/self/estimated_acc",
+                                "json_topic": car_topic,
+                                "leader_json_topic": remote_v2v_topic if first_leader else "",
+                                "vehicle_id": real_name,
+                                "leader_id": first_leader,
+                                "out_pose_topic": "leader/pose",
+                                "out_vel_topic": "leader/velocity",
+                                "out_acc_topic": "leader/acc",
+                                "topic": "leader/pose",          # link monitor
+                                "timeout": 0.5,
+                                "recover_n": 3})
+                print(f"real car: V2V as {real_name} on {car_topic}"
+                      + (f", leader {first_leader} on {remote_v2v_topic}" if first_leader else ""))
 
 
     if is_sim:
@@ -377,7 +400,7 @@ def main(
                 env={"PYTHONUNBUFFERED": "1"})
 
     # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
-    if is_sim and follow and remote_v2v_topic:
+    if remote_v2v_topic and (follow or not is_sim):
         bl.node("my_examples", "v2v_markers.py", name="v2v_markers",
                 params={"json_topics": [car_topic, remote_v2v_topic],
                         "local_topic": car_topic})

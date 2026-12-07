@@ -100,7 +100,9 @@ class V2VGate(Node):
             return ps.pose
         if self.tf_buffer is None:
             self.tf_buffer = Buffer()
-            self.tf_listener = TransformListener(self.tf_buffer, self)
+            # own thread: the listener is created inside a callback, and an executor that
+            # is already spinning (EventsExecutor in v2v_stack.py) may not serve its /tf subs
+            self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
             self.get_logger().info(f'odometry in {ps.header.frame_id}: converting to {self.map_frame} with tf')
         ps.header.stamp = Time().to_msg()        # stamp 0 = use the latest available transform
         try:
