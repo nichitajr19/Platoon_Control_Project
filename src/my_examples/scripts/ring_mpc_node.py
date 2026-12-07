@@ -67,6 +67,9 @@ class RingMPCNode(Node):
         self.declare_parameter('max_state_age', 0.5)      # [s]
         self.declare_parameter('enabled', True)
         self.declare_parameter('wait_for_go', False)
+        # cars the MPC commands ([''] = all); the others keep their IDM and the MPC predicts
+        # them at constant speed
+        self.declare_parameter('controlled', [''])
         for name in MPC_PARAMS:
             self.declare_parameter(name, -1.0 if name == 'ss_gamma' else getattr(dflt, name))
 
@@ -93,6 +96,10 @@ class RingMPCNode(Node):
         n = len(names)
         self.state = [None] * n              # (x, y, yaw, v, stamp, t_rx) of each car
         self.cap = np.full(n, -1.0)
+        sel = [c for c in gp('controlled') if c]
+        unknown = set(sel) - set(names)
+        assert not unknown, f'controlled cars not in vehicles: {sorted(unknown)}'
+        self.selected = np.array([not sel or name in sel for name in names])
 
         self.create_subscription(String, gp('json_topic'), self.on_json, 50)
         for name in names:
@@ -187,12 +194,13 @@ class RingMPCNode(Node):
             self.running = True
             self.get_logger().info('MPC drives all the cars')
 
-        controlled = self.cap < 0.0
-        capped = np.flatnonzero(~controlled)
+        capped = np.flatnonzero(self.cap >= 0.0)
+        controlled = self.selected & (self.cap < 0.0)
         res = self.mpc.solve(gaps, vs, controlled=controlled,
                              ref_car=int(capped[0]) if capped.size else None)
-        for pub, u in zip(self.cmd_pub, res.u):
-            pub.publish(Float32(data=float(u)))
+        for pub, u, c in zip(self.cmd_pub, res.u, controlled):
+            if c:
+                pub.publish(Float32(data=float(u)))
 
         self.stats.append(1e3 * res.solve_time)
         self.fails += int(not res.ok)

@@ -403,7 +403,10 @@ python3 analysis/straight_mpc_sim.py
 ## 7. Known limits / next steps
 
 - **Ring only, simulation only.** The launch asserts `track:=ring` and `is_sim`.
-- **Mixed traffic.** Run the MPC on only k of the N cars, with the rest on the IDM. This is the interesting experiment.
-- **Uncontrolled cars.** They are predicted at constant speed. An IDM prediction would be better.
+- **Mixed traffic.** `mpc_controlled:=svea_a,svea_d` runs the MPC on those cars only; the others
+  keep `speed_source:=idm` and the MPC predicts them at constant speed (offline:
+  `ring_mpc_sim.py --controlled 0,3`, section 5b).
+- **Uncontrolled cars.** They are predicted at constant speed. A linearized IDM prediction
+  would be better (not done yet).
 - **Traffic lights.** Not handled yet. A red light could be modeled as a virtual stopped car, which is one more linear constraint.
 - **Real cars.** Measure the V2V latency and pass it as `mpc_latency`.

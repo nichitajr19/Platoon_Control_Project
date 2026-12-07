@@ -174,7 +174,7 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
                 "idm_accel": p["idm_accel"],
                 "ring": p["ring"],
                 "map_obstacle_stop": p["map_obstacle_stop"],
-                "speed_source": "mpc" if p["mpc"] else "idm",
+                "speed_source": "mpc" if p["mpc"] else "idm",   # p["mpc"]: this car is commanded
             })
     if use_acc_estimator:
         bl.node("my_examples", "acc_estimator.py", name="acc_estimator", params={'cutoff_hz': 1.0})
@@ -238,6 +238,8 @@ def main(
     mpc_rho2: float = 1000.0,         # straight MPC: quadratic safety slack penalty
     mpc_robust_stop: bool = False,    # straight MPC: soft stop lines, yellow dilemma zone, no command
                                       # when the solver fails (False = original behaviour)
+    mpc_controlled: str = "",         # mpc: cars the MPC commands, comma separated ('' = all);
+                                      # the others keep speed_source:=idm
     mpc_string_stab: str = "off",     # mpc: string stability off | paper | pf (ring_mpc/README.md)
     mpc_ss_gamma: float = -1.0,       # mpc: paper: gamma of the 2nd car; pf: ratio (<= 0: 0.45 / 0.9)
     mpc_ss_eps: float = 0.8,          # mpc: paper: trust region eps^p (the paper's 0.5 oscillates)
@@ -298,6 +300,7 @@ def main(
         f"mpc_string_stab must be off, paper or pf, not {mpc_string_stab!r}"
     ss_params = {"ss_mode": mpc_string_stab, "ss_gamma": float(mpc_ss_gamma),
                  "ss_eps": float(mpc_ss_eps), "ss_rho": float(mpc_ss_rho)}
+    mpc_sel = parse_names(mpc_controlled)
     if track == "floor2":
         track = "straight"   # alias: the floor2 lap driven as open progress (straight MPC)
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
@@ -447,7 +450,8 @@ def main(
                         fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                         light_pos=active_light_pos, light_names=active_light_names, use_lights=lights,
                         ring=ring, map_obstacle_stop=map_obstacle_stop and not on_ring, time_gap=idm_time_gap,
-                        idm_accel=idm_accel, lead_strategy=lead_strategy, mpc=mpc,
+                        idm_accel=idm_accel, lead_strategy=lead_strategy,
+                        mpc=mpc and (not mpc_sel or name in mpc_sel),
                         v2v_topic=car_topic),
                         use_acc_estimator, leader_topic)
                     continue
@@ -485,7 +489,8 @@ def main(
                         "enabled": mpc_enabled,
                         "v_ref": float(mpc_v_ref),
                         "horizon": int(mpc_horizon),
-                        "latency": float(mpc_latency), **ss_params})
+                        "latency": float(mpc_latency), "controlled": mpc_sel or [""],
+                        **ss_params})
 
     if is_sim and mpc and on_straight:
         bl.node("my_examples", "straight_mpc_node.py", name="straight_mpc",
@@ -499,7 +504,8 @@ def main(
                         "q_v": float(mpc_q_v), "q_g": float(mpc_q_g),
                         "q_dv": float(mpc_q_dv), "r_du": float(mpc_r_du),
                         "rho1": float(mpc_rho1), "rho2": float(mpc_rho2),
-                        "robust_stop": mpc_robust_stop, **ss_params})
+                        "robust_stop": mpc_robust_stop, "controlled": mpc_sel or [""],
+                        **ss_params})
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:

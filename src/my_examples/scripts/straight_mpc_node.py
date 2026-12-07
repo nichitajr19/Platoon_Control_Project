@@ -33,6 +33,7 @@ class StraightMPCNode(Node):
         self.declare_parameter('max_state_age',0.5)
         self.declare_parameter('enabled',True)
         self.declare_parameter('wait_for_go',False)
+        self.declare_parameter('controlled',[''])   # cars the MPC commands ([''] = all)
         for key in PARAMS:
             self.declare_parameter(key,-1.0 if key=='ss_gamma' else getattr(dflt,key))
         gp=lambda k:self.get_parameter(k).value
@@ -50,6 +51,9 @@ class StraightMPCNode(Node):
         self.light_s=[project_to_path(x,y,self.path)[0] for x,y in lights]
         self.light_state={name:'Rd' for name in self.light_names}
         self.states=[None]*len(names); self.caps=np.full(len(names),-1.0)
+        sel=[c for c in gp('controlled') if c]
+        assert not set(sel)-set(names), f'controlled cars not in vehicles: {sorted(set(sel)-set(names))}'
+        self.selected=np.array([not sel or name in sel for name in names])
         self.max_age=float(gp('max_state_age')); self.enabled=bool(gp('enabled'))
         self.started=not bool(gp('wait_for_go')); self.running=False
         rate=float(gp('rate'))
@@ -132,8 +136,8 @@ class StraightMPCNode(Node):
             s=raw_s+np.round((expected-raw_s)/self.path_length)*self.path_length
         # A speed cap marks an externally controlled vehicle; the MPC predicts
         # it at the capped speed and does not publish to that vehicle.
-        caps=self.caps.copy(); controlled=caps<0
-        hold=np.where(controlled,v,np.minimum(v,np.maximum(0,caps)))
+        caps=self.caps.copy(); controlled=(caps<0)&self.selected
+        hold=np.where(caps<0,v,np.minimum(v,np.maximum(0,caps)))
         # A light repeats once per lap. Pass the nearby copies to the open
         # progress QP so a car crossing the path origin cannot acquire a stop
         # constraint from the previous lap.
