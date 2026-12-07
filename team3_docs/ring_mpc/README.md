@@ -126,8 +126,12 @@ python3 -m pytest src/my_examples/test/test_ring_mpc.py                  # 5 tes
 | [`scripts/ring_mpc_node.py`](../../src/my_examples/scripts/ring_mpc_node.py) | **ROS 2 wrapper, no math.** It reads the V2V JSON of all cars, computes the gaps and calls `RingMPC.solve()` at 10 Hz. Then it publishes one speed per car on `/<car>/mpc/cmd`. |
 | [`scripts/static_path_follower_yuhao.py`](../../src/my_examples/scripts/static_path_follower_yuhao.py) | New parameter `speed_source` (`idm` by default, so nothing changes for existing launches). With `mpc`, the car drives at the MPC speed. If that command is older than 0.3 s, it falls back to its own IDM. Steering (pure pursuit), the `set_speed` cap and the V2V-loss stop are unchanged. |
 | [`launch/floor2.launch.py`](../../src/my_examples/launch/floor2.launch.py) | New arguments `mpc`, `mpc_enabled`, `mpc_v_ref`, `mpc_horizon` and `mpc_latency`. `mpc:=true` starts the node and sets `speed_source:=mpc` on every follower. It needs `follow:=true track:=ring` in simulation. |
-| [`analysis/ring_mpc_sim.py`](../../src/my_examples/analysis/ring_mpc_sim.py) | Offline simulation: the same plant as `ring_scan.py`, with the identified actuator and dead time. It compares the IDM and the MPC. |
-| [`test/test_ring_mpc.py`](../../src/my_examples/test/test_ring_mpc.py) | Unit tests, covering: the model matches the actuator, gaps from x/y, the equilibrium is kept, the QP is feasible from a violated gap, and an uncontrolled car keeps its speed. |
+| [`analysis/ring_mpc_sim.py`](../../src/my_examples/analysis/ring_mpc_sim.py) | Offline simulation: the same plant as `ring_scan.py`, with the identified actuator and dead time. It compares the IDM and the MPC, with string stability (`mpc_paper`, `mpc_pf`, `late_*`) and on some cars only (`--controlled 0,3`). |
+| [`analysis/straight_mpc_sim.py`](../../src/my_examples/analysis/straight_mpc_sim.py) | The same for a straight platoon and `StraightMPC` (leader slowed down): IDM / MPC / MPC + string stability. |
+| [`scripts/mpc_io.py`](../../src/my_examples/scripts/mpc_io.py) | Inputs and outputs shared by the two MPC nodes: several JSON topics, `speed_cap` from the JSON, local commands, `central` / `replicated` (section 4). |
+| [`my_examples/mpc_cmd.py`](../../src/my_examples/my_examples/mpc_cmd.py), [`scripts/mpc_cmd_relay.py`](../../src/my_examples/scripts/mpc_cmd_relay.py) | Central MPC over several machines: the plans of another machine's cars as one JSON message, and the relay that replays them there. |
+| [`test/test_ring_mpc.py`](../../src/my_examples/test/test_ring_mpc.py) | Unit tests, covering: the model matches the actuator, gaps from x/y, the equilibrium is kept, the QP is feasible from a violated gap, an uncontrolled car keeps its speed, string stability. |
+| [`test/test_mpc_cmd.py`](../../src/my_examples/test/test_mpc_cmd.py), [`test/test_mpc_nodes.py`](../../src/my_examples/test/test_mpc_nodes.py) | Plans and relay timing; the nodes with a fake rclpy (`test/fake_ros.py`). |
 | `analysis/ring_test.sh`, `analysis/ring_waves.py` | Small changes: also record and stop the MPC topics and node. |
 
 `ring_mpc.py` has no ROS dependency on purpose: the same code runs offline and in the node.
@@ -288,9 +292,26 @@ solve 2.1 / 6.8 ms (mean / max), 0 failures, 1 capped
 | `mpc_enabled` | `true` | `false` = start with the IDM, switch on later with `/mpc/enable` |
 | `mpc_v_ref` | `1.2` | cruise speed [m/s] |
 | `mpc_horizon` | `40` | horizon in steps of 0.1 s |
-| `mpc_latency` | `0.0` | extra loop delay [s], added to the dead time in the model (for the real cars) |
+| `mpc_latency` | `0.0` | extra loop delay [s], added to the dead time in the model (for the real cars, ~0.05) |
+| `mpc_controlled` | `''` | cars the MPC commands, comma separated (`''` = all); the others keep the IDM |
+| `mpc_string_stab` | `off` | `off`, `paper` or `pf` (section 5b); with `mpc_ss_gamma`, `mpc_ss_eps`, `mpc_ss_rho` |
+| `mpc_max_state_age` | `0.5` | [s] no command when a car's state is older; 1.0 over FleetMQ |
+| `mpc_mode` | `central` | `central`: one machine solves for every car; `replicated`: every machine solves and commands its own |
+| `mpc_host` | `true` | `central`: `false` on the machines that only receive their plans (`mpc_cmd_relay.py`) |
+| `mpc_vehicles` | `''` | all the cars in ring order, on every machine (`''` = this machine's) |
+| `mpc_machines` | `''` | central host: `"svea7:svea7; stefano:stefano_a,stefano_b"` |
+| `mpc_plan_len` | `10` | central: commands of the plan sent to the other machines (1 s) |
 
-All the weights and limits of `MPCConfig` are also ROS parameters of the node: `q_v`, `q_g`, `q_dv`, `r_du`, `w_term`, `d_min`, `h_safe`, `a_acc`, `a_dec`, `v_max`, `theta`, `tau`, `rho1` and `rho2`.
+All the weights and limits of `MPCConfig` are also ROS parameters of the node: `q_v`, `q_g`, `q_dv`, `r_du`, `w_term`, `d_min`, `h_safe`, `a_acc`, `a_dec`, `v_max`, `theta`, `tau`, `rho1`, `rho2` and the `ss_*` ones.
+
+**Several machines** ([v2v_two_pcs_summary.md](../v2v_two_pcs_summary.md) section 7):
+
+```
+ central:     machine A: ring_mpc_node ──/<car>/mpc/cmd──> A's followers
+                   │ /<B>/mpc/cmd_json: [{vehicle_id, run, seq, stamp, dt, u: [u0..u9]}]  (FleetMQ)
+                   └──────────────> machine B: mpc_cmd_relay (u[k], k = elapsed / dt) ──> /self/mpc/cmd
+ replicated:  every machine: ring_mpc_node with all the states ──> only its own cars
+```
 
 Example of running the node alone:
 
@@ -402,11 +423,15 @@ python3 analysis/straight_mpc_sim.py
 
 ## 7. Known limits / next steps
 
-- **Ring only, simulation only.** The launch asserts `track:=ring` and `is_sim`.
+- **Real cars.** `is_sim:=false follow:=true mpc:=true` is implemented but not tested on a
+  car yet: [lab_test_plan.md](../lab_test_plan.md).
+- **Solve time spikes.** Mean 2–5 ms, but up to 70–240 ms with string stability or few
+  controlled cars (offline). A spike longer than 0.1 s only delays one step; an OSQP time limit
+  would bound it.
 - **Mixed traffic.** `mpc_controlled:=svea_a,svea_d` runs the MPC on those cars only; the others
   keep `speed_source:=idm` and the MPC predicts them at constant speed (offline:
   `ring_mpc_sim.py --controlled 0,3`, section 5b).
 - **Uncontrolled cars.** They are predicted at constant speed. A linearized IDM prediction
   would be better (not done yet).
 - **Traffic lights.** Not handled yet. A red light could be modeled as a virtual stopped car, which is one more linear constraint.
-- **Real cars.** Measure the V2V latency and pass it as `mpc_latency`.
+- **Real cars.** Measure the V2V latency (`v2v_age.py`, lab test 5) and pass it as `mpc_latency`.

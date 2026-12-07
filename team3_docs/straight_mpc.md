@@ -128,6 +128,20 @@ the line) the QP is primal infeasible at every step, and the node sends `u = v` 
 
 The node also reads the batched JSON arrays of `v2v_batcher.py` (cars on other machines).
 
+### String stability, some cars only, several machines
+
+The straight MPC takes the same launch arguments as the ring MPC
+([ring_mpc/README.md](ring_mpc/README.md) sections 4 and 5b):
+
+- `mpc_string_stab:=off|paper|pf`: the spacing error of car i is
+  `s_i - s_0 + i*(gap_ref + L)`, with car 0 as the reference. Cars separated from car 0 by a stop
+  line, and cars that are not controlled, have no bound. Offline (`analysis/straight_mpc_sim.py`,
+  7 cars, the leader at 0.2 m/s for 3 s): the largest gap error is 1.86 m with the IDM, 0.61 m
+  with the MPC, 0.53 m with paper and **0.22 m with pf**.
+- `mpc_controlled:=a,b`: MPC on those cars, IDM on the others.
+- `mpc_mode`, `mpc_host`, `mpc_vehicles`, `mpc_machines`, `mpc_max_state_age`: cars on several
+  machines ([v2v_two_pcs_summary.md](v2v_two_pcs_summary.md) section 7).
+
 ### Diagnose a slow leader in a manual run
 
 Your local traffic-light edit sets `RED_TIME` to 12 s. MPC treats red and both yellow phases as
