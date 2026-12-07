@@ -8,7 +8,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
 
 from my_examples.straight_mpc import StraightMPC, StraightMPCConfig, project_to_path
-from v2v_receiver import parse_states   # one JSON object, or an array (v2v_batcher.py)
+from mpc_io import MpcIO   # V2V states in (several topics, arrays), commands out (central/replicated)
 
 
 PARAMS = ('horizon','theta','latency','tau','a_acc','a_dec','v_max','v_ref','gap_ref',
@@ -23,7 +23,6 @@ class StraightMPCNode(Node):
         dflt=StraightMPCConfig()
         self.declare_parameter('vehicles',[''])
         self.declare_parameter('n_vehicles',7)
-        self.declare_parameter('json_topic','/team3/v2v/state_json')
         self.declare_parameter('path_points',[-2.3,-7.1,10.5,11.7,5.7,15.0,-7.3,-4.3])
         self.declare_parameter('light_pos',[1.97,-0.83,6.23,5.43])
         self.declare_parameter('light_names',['light_a','light_b'])
@@ -50,7 +49,6 @@ class StraightMPCNode(Node):
         lights=np.asarray(gp('light_pos'),float).reshape(-1,2)
         self.light_s=[project_to_path(x,y,self.path)[0] for x,y in lights]
         self.light_state={name:'Rd' for name in self.light_names}
-        self.states=[None]*len(names); self.caps=np.full(len(names),-1.0)
         sel=[c for c in gp('controlled') if c]
         assert not set(sel)-set(names), f'controlled cars not in vehicles: {sorted(set(sel)-set(names))}'
         self.selected=np.array([not sel or name in sel for name in names])
@@ -61,15 +59,12 @@ class StraightMPCNode(Node):
         kw['ss_gamma']=float(gp('ss_gamma')) if float(gp('ss_gamma'))>0 else None
         cfg=StraightMPCConfig(dt=1/rate,car_len=float(gp('car_length')),**kw)
         self.mpc=StraightMPC(len(names),cfg)
-        self.create_subscription(String,gp('json_topic'),self.on_json,50)
-        for name in names:
-            self.create_subscription(Float32,f'/{name}/idm/speed_cap',
-                lambda m,i=self.idx[name]:self.on_cap(i,m),10)
+        self.io=MpcIO(self,names,cfg.dt)
+        self.states=self.io.states; self.caps=self.io.caps
         for name in self.light_names:
             self.create_subscription(String,f'/{name}/state',lambda m,n=name:self.on_light(n,m),10)
         self.create_subscription(Bool,'/mpc/enable',self.on_enable,10)
         self.create_subscription(Empty,'/go',self.on_go,10)
-        self.cmd_pub=[self.create_publisher(Float32,f'/{name}/mpc/cmd',10) for name in names]
         self.t_pub=self.create_publisher(Float32,'/mpc/solve_time',10)
         self.slack_pub=self.create_publisher(Float32,'/mpc/max_slack',10)
         self.status_pub=self.create_publisher(String,'/mpc/status',10)
@@ -80,21 +75,6 @@ class StraightMPCNode(Node):
         self.get_logger().info(f'Straight MPC for {", ".join(names)}; lights {light_mode}; '
                                f'projected stop lines {self.light_s}')
 
-    def on_json(self,msg):
-        try:
-            states=parse_states(msg.data)
-        except ValueError as e:
-            self.get_logger().warn(f'bad V2V JSON: {e}',throttle_duration_sec=5.0); return
-        for d in states:
-            try:
-                i=self.idx.get(d['vehicle_id'])
-                if i is not None:
-                    self.states[i]=(float(d['position_x']),float(d['position_y']),float(d['yaw']),
-                                    float(d['velocity']),float(d['timestamp']),time.monotonic())
-            except (ValueError,KeyError,TypeError) as e:
-                self.get_logger().warn(f'bad V2V JSON: {e}',throttle_duration_sec=5.0)
-
-    def on_cap(self,i,msg): self.caps[i]=float(msg.data)
     def on_light(self,name,msg): self.light_state[name]=msg.data
     def on_enable(self,msg):
         self.enabled=bool(msg.data)
@@ -160,8 +140,8 @@ class StraightMPCNode(Node):
             # robust_stop: no plan to send; the followers go back to the IDM after mpc_timeout
             self.get_logger().warn('no valid MPC plan: nothing published, the IDM drives',
                                    throttle_duration_sec=2.0)
-        for i,pub in enumerate(self.cmd_pub):
-            if controlled[i] and result.valid: pub.publish(Float32(data=float(result.u[i])))
+        if result.valid:
+            self.io.publish(result.u,result.u_plan,controlled)
         self.t_pub.publish(Float32(data=1000*result.solve_time))
         self.slack_pub.publish(Float32(data=result.max_slack))
         self.status_pub.publish(String(data=result.status))

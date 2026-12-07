@@ -9,6 +9,11 @@ Takes the leader's state and publishes it as the JSON payload agreed between the
   in_topic      nav_msgs/Odometry   leader odometry
   in_acc_topic  std_msgs/Float32    leader acceleration from acc_estimator
                                     ('' = not used, acceleration is then 0.0)
+  cap_topic     std_msgs/Float32    set_speed cap of the car (idm/speed_cap of the follower,
+                                    -1 = none). '' = not used. When set, the JSON has one more
+                                    field, "speed_cap" (-1 = none, also when the topic is
+                                    silent for 1 s), so a central MPC on another machine knows
+                                    which car is disturbed
 
 The position in the JSON is always in the shared `map` frame. If the odometry is already in
 `map` (simulation) it is used as it is; otherwise (real car: `self/odom`) the pose is converted to
@@ -52,6 +57,7 @@ class V2VGate(Node):
         self.declare_parameter('map_frame', 'map')                        # frame of the position in the JSON
         self.declare_parameter('drop_duration', 3.0)                      # [s] length of the interruption
         self.declare_parameter('auto_drop_at', -1.0)                      # [s] after start; <0 = disabled
+        self.declare_parameter('cap_topic', '')                           # '' = no speed_cap field
 
         in_topic = self.get_parameter('in_topic').value
         in_acc = self.get_parameter('in_acc_topic').value
@@ -69,6 +75,11 @@ class V2VGate(Node):
         self.create_subscription(Odometry, in_topic, self.on_odom, 10)
         if in_acc:
             self.create_subscription(Float32, in_acc, self.on_acc, 10)
+        cap_topic = self.get_parameter('cap_topic').value
+        self.use_cap = bool(cap_topic)
+        self.cap = (-1.0, 0.0)     # (latest cap, monotonic time it arrived)
+        if cap_topic:
+            self.create_subscription(Float32, cap_topic, self.on_cap, 10)
         self.create_service(Trigger, '~/drop_comms', self.on_drop)
 
         self.last_odom = None      # latest odometry
@@ -90,6 +101,14 @@ class V2VGate(Node):
 
     def on_acc(self, msg):
         self.last_acc = float(msg.data)
+
+    def on_cap(self, msg):
+        self.cap = (float(msg.data), time.monotonic())
+
+    def speed_cap(self):
+        """Latest cap, -1 if none or older than 1 s."""
+        cap, t = self.cap
+        return cap if time.monotonic() - t < 1.0 and math.isfinite(cap) else -1.0
 
     def pose_in_map(self, odom):
         """Pose of the odometry message in the map frame, or None if it cannot be converted."""
@@ -134,6 +153,8 @@ class V2VGate(Node):
             'velocity': m.twist.twist.linear.x,
             'acceleration': self.last_acc,
         }
+        if self.use_cap:
+            payload['speed_cap'] = self.speed_cap()
         self.json_pub.publish(String(data=json.dumps(payload)))
 
     def start_drop(self):

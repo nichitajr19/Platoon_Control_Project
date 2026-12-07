@@ -134,7 +134,7 @@ def parse_names(text: str) -> list:
 
 
 def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
-                      leader_topic: str = ""):
+                      leader_topic: str = "", ns: str = ""):
     """Nodes of one car, inside its namespace, for car following over V2V:
 
       v2v_gate          own state -> JSON on V2V_TOPIC (vehicle_id = name)
@@ -146,8 +146,14 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
     Only the JSON topic is shared between the cars, so a leader can also run on another
     PC or be a real car, if a bridge (FleetMQ / Zenoh) carries the JSON topic.
     leader_topic: JSON topic of the leader when it is not p["v2v_topic"] (leader on
-    another PC); '' = the leader is local.
+    another PC; several, comma separated, when it may be on any of them); '' = the leader
+    is local.
+    ns: namespace of the car's own topics when it differs from its V2V name (real SVEA:
+    "self", V2V name e.g. svea7); '' = name. Call it inside bl.group(ns or name).
     """
+    real = bool(ns) and ns != name
+    ns = ns or name
+    extra = {} if real else {"localization/base_frame": f"{name}/base_link"}
     bl.node("my_examples", "static_path_follower_yuhao.py",
             name="static_path_follower",
             params={
@@ -161,7 +167,7 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
                 "light_pos": p["light_pos"],
                 "light_names": p["light_names"],
                 "use_lights": p["use_lights"],
-                "localization/base_frame": f"{name}/base_link",
+                **extra,
                 "follow_mode": leader is not None,
                 "calibrated_speed": True,
                 "leader_pose_topic": "leader/pose",
@@ -179,8 +185,9 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
     if use_acc_estimator:
         bl.node("my_examples", "acc_estimator.py", name="acc_estimator", params={'cutoff_hz': 1.0})
     # gate + receiver + link monitor in one process (v2v_stack.py): fewer DDS participants
-    params = {"in_topic": f"/{name}/odometry/local",
-              "in_acc_topic": f"/{name}/estimated_acc" if use_acc_estimator else "",
+    params = {"in_topic": f"/{ns}/odometry/local",
+              "in_acc_topic": f"/{ns}/estimated_acc" if use_acc_estimator else "",
+              "cap_topic": f"/{ns}/idm/speed_cap",   # "speed_cap" in the JSON: for a central MPC
               "json_topic": p["v2v_topic"],
               "leader_json_topic": leader_topic,
               "vehicle_id": name,
@@ -244,6 +251,16 @@ def main(
     mpc_ss_gamma: float = -1.0,       # mpc: paper: gamma of the 2nd car; pf: ratio (<= 0: 0.45 / 0.9)
     mpc_ss_eps: float = 0.8,          # mpc: paper: trust region eps^p (the paper's 0.5 oscillates)
     mpc_ss_rho: float = 100.0,        # mpc: weight of the string-stability slack
+    mpc_max_state_age: float = 0.5,   # mpc: [s] no command if a car's state is older (several machines: 1.0)
+    # --- MPC over several machines (team3_docs/v2v_two_pcs_summary.md section 7)
+    mpc_mode: str = "central",        # central: ONE machine solves for every car | replicated: every
+                                      # machine solves for every car and commands its own
+    mpc_host: bool = True,            # central: true = this machine runs the MPC; false = it receives
+                                      # its cars' plans (mpc_cmd_relay.py)
+    mpc_vehicles: str = "",           # mpc: ALL the cars in ring order, on every machine ('' = this machine's)
+    mpc_machines: str = "",           # central host: cars of the other machines, "svea7:svea7; stefano:stefano_a,stefano_b"
+    mpc_plan_len: int = 10,           # central: commands of the plan sent to the other machines (1 s)
+    machine_name: str = "",           # name of this machine in the MPC topics ('' = first part of v2v_topic)
     initial_gap: float = 1.5,         # straight track: bumper gap at startup [m]
     spacing: float = 1.7,             # loop queue: bumper gap between stopped cars [m]
     start_at_light: bool = False,     # queue all cars upstream of light_a
@@ -258,7 +275,7 @@ def main(
     total_slots: int = 0,             # sim: cars on ALL the PCs: the spacing is computed for this many (0 = n_vehicles)
     first_slot: int = 0,              # sim: slot of this PC's first car (0 = first PC; 2 = after 2 cars of the other PC)
     v2v_topic: str = V2V_TOPIC,       # follow: JSON topic this PC's cars publish on (one per PC with FleetMQ)
-    remote_v2v_topic: str = "",       # JSON topic of the other PC's cars (arriving through FleetMQ); '' = none
+    remote_v2v_topic: str = "",       # JSON topics of the other machines' cars (FleetMQ), comma separated; '' = none
     first_leader: str = "",           # follow: car of the other PC that this PC's first car follows ('' = none)
     go_topic: str = "",               # JSON go topic go_all.py sends on from this machine (FleetMQ); '' = none
     remote_go_topics: str = "",       # JSON go topics of the other machines, comma separated: go_relay.py
@@ -289,7 +306,13 @@ def main(
     assert 0 <= first_slot and first_slot + n_vehicles <= total_slots, \
         f"cars in slots {first_slot}..{first_slot + n_vehicles - 1}, but total_slots is {total_slots}"
     first_leader = str(first_leader).strip()
-    assert not first_leader or remote_v2v_topic, "first_leader needs remote_v2v_topic (its JSON topic)"
+    remote_topics = parse_names(remote_v2v_topic)
+    remote_v2v_topic = ",".join(remote_topics)       # the leader may be on any of them
+    assert not first_leader or remote_topics, "first_leader needs remote_v2v_topic (its JSON topic)"
+    mpc_host = str(mpc_host).lower() in ("true", "1", "yes")
+    mpc_mode = str(mpc_mode).lower()
+    assert mpc_mode in ("central", "replicated"), f"mpc_mode must be central or replicated, not {mpc_mode!r}"
+    machine_name = str(machine_name).strip() or (v2v_topic.strip("/").split("/")[0] or "team3")
     # With another PC (FleetMQ) the cars publish on a local topic and v2v_batcher.py packs all
     # of them into one message on v2v_topic: the FleetMQ SDK keeps only the latest message of a
     # topic, so separate messages of several cars overwrite each other and get lost.
@@ -326,7 +349,20 @@ def main(
 
     bl = BetterLaunch()
 
+    # parameters of the car-following nodes, the same for simulated and real cars
+    car_p = dict(points=route_points, is_sim=is_sim, target_velocity=target_velocity,
+                 fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
+                 light_pos=active_light_pos, light_names=active_light_names, use_lights=lights,
+                 ring=ring, map_obstacle_stop=map_obstacle_stop and not on_ring,
+                 time_gap=idm_time_gap, idm_accel=idm_accel, lead_strategy=lead_strategy,
+                 v2v_topic=car_topic)
+
+    def commanded(name: str) -> bool:
+        """Does the MPC command this car (speed_source:=mpc)?"""
+        return mpc and (not mpc_sel or name in mpc_sel)
+
     if not is_sim:
+        names = [names_arg[0] if names_arg else "svea_real"]
 
         # Start SVEA in real-world mode
         bl.include("svea_core", "svea.launch.py",
@@ -362,12 +398,13 @@ def main(
             # vehicle_names, the namespace stays "self"); with first_leader also the
             # leader's state and the link monitor. Only the JSON: the old follower above
             # does not use the leader yet.
-            if names_arg or remote_v2v_topic:
+            if names_arg or remote_topics:
                 assert len(names_arg) <= 1, f"is_sim:=false is one car: vehicle_names={names_arg}"
                 real_name = names_arg[0] if names_arg else "svea_real"
                 bl.node("my_examples", "v2v_stack.py", name="v2v",
                         params={"in_topic": "/self/odometry/local",
                                 "in_acc_topic": "/self/estimated_acc",
+                                "cap_topic": "/self/idm/speed_cap",
                                 "json_topic": car_topic,
                                 "leader_json_topic": remote_v2v_topic if first_leader else "",
                                 "vehicle_id": real_name,
@@ -445,15 +482,8 @@ def main(
 
                 if follow:
                     leader, leader_topic = leader_and_topic(i)
-                    add_car_following(bl, name, leader, dict(
-                        points=route_points, is_sim=is_sim, target_velocity=target_velocity,
-                        fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
-                        light_pos=active_light_pos, light_names=active_light_names, use_lights=lights,
-                        ring=ring, map_obstacle_stop=map_obstacle_stop and not on_ring, time_gap=idm_time_gap,
-                        idm_accel=idm_accel, lead_strategy=lead_strategy,
-                        mpc=mpc and (not mpc_sel or name in mpc_sel),
-                        v2v_topic=car_topic),
-                        use_acc_estimator, leader_topic)
+                    add_car_following(bl, name, leader, dict(car_p, mpc=commanded(name)),
+                                      use_acc_estimator, leader_topic)
                     continue
 
                 bl.node("my_examples", "static_path_follower.py",
@@ -478,34 +508,61 @@ def main(
                             name="acc_estimator",
                             params={'cutoff_hz': 1.0})
 
-    # Centralized MPC: ring keeps its dedicated controller; straight uses open progress.
-    if is_sim and mpc and on_ring:
+    # MPC. Every car of every machine is in mpc_vehicles (ring order); this machine's are
+    # `names`. central: the host solves for all and sends the other machines' plans on
+    # /<machine>/mpc/cmd_json, where mpc_cmd_relay.py publishes them. replicated: every
+    # machine solves for all and commands only its own cars.
+    mpc_names = parse_names(mpc_vehicles) or names
+    missing = [n for n in names if n not in mpc_names]
+    assert not mpc or not missing, f"mpc_vehicles must contain this machine's cars {missing}"
+    assert not (mpc and on_ring) or len(mpc_names) == total_slots, \
+        f"ring: mpc_vehicles has {len(mpc_names)} cars, total_slots is {total_slots}"
+    machines = {}
+    for item in str(mpc_machines).split(";"):
+        if item.strip():
+            m, cars = item.split(":", 1)
+            machines[m.strip()] = parse_names(cars)
+    cmd_map = [] if is_sim else [f"{names[0]}:/self/mpc/cmd"]   # the real follower listens there
+    solver_here = mpc and (mpc_mode == "replicated" or mpc_host)
+    if solver_here:
+        mpc_common = {"vehicles": mpc_names,
+                      "json_topics": [car_topic] + remote_topics,
+                      "mode": mpc_mode,
+                      "local": names,
+                      "machines": [f"{m}:{','.join(c)}" for m, c in machines.items()] or [""],
+                      "cmd_topic_map": cmd_map or [""],
+                      "plan_len": int(mpc_plan_len),
+                      "max_state_age": float(mpc_max_state_age),
+                      "car_length": SVEA_LENGTH,
+                      "wait_for_go": wait_for_go,
+                      "enabled": mpc_enabled,
+                      "v_ref": float(mpc_v_ref),
+                      "horizon": int(mpc_horizon),
+                      "latency": float(mpc_latency),
+                      "controlled": mpc_sel or [""],
+                      **ss_params}
+        print(f"MPC ({mpc_mode}) on {machine_name} for {', '.join(mpc_names)}; commands here for "
+              f"{', '.join(names)}" + "".join(f"; {m}: {', '.join(c)}" for m, c in machines.items()
+                                              if mpc_mode == "central"))
+    if solver_here and on_ring:
         bl.node("my_examples", "ring_mpc_node.py", name="ring_mpc",
-                params={"vehicles": names,
-                        "json_topic": car_topic,
-                        "ring": ring,
-                        "car_length": SVEA_LENGTH,
-                        "wait_for_go": wait_for_go,
-                        "enabled": mpc_enabled,
-                        "v_ref": float(mpc_v_ref),
-                        "horizon": int(mpc_horizon),
-                        "latency": float(mpc_latency), "controlled": mpc_sel or [""],
-                        **ss_params})
-
-    if is_sim and mpc and on_straight:
+                params={**mpc_common, "ring": ring})
+    if solver_here and on_straight:
         bl.node("my_examples", "straight_mpc_node.py", name="straight_mpc",
-                params={"vehicles": names, "json_topic": car_topic,
+                params={**mpc_common,
                         "path_points": route_points, "light_pos": active_light_pos,
                         "light_names": active_light_names, "use_lights": lights,
-                        "car_length": SVEA_LENGTH,
-                        "wait_for_go": wait_for_go, "enabled": mpc_enabled,
-                        "v_ref": float(mpc_v_ref), "horizon": int(mpc_horizon),
-                        "latency": float(mpc_latency), "gap_ref": float(mpc_gap_ref),
+                        "gap_ref": float(mpc_gap_ref),
                         "q_v": float(mpc_q_v), "q_g": float(mpc_q_g),
                         "q_dv": float(mpc_q_dv), "r_du": float(mpc_r_du),
                         "rho1": float(mpc_rho1), "rho2": float(mpc_rho2),
-                        "robust_stop": mpc_robust_stop, "controlled": mpc_sel or [""],
-                        **ss_params})
+                        "robust_stop": mpc_robust_stop})
+    if mpc and mpc_mode == "central" and not mpc_host:
+        relay_topic = f"/{machine_name}/mpc/cmd_json"
+        bl.node("my_examples", "mpc_cmd_relay.py", name="mpc_cmd_relay",
+                params={"cmd_topic": relay_topic, "vehicles": names,
+                        "cmd_topic_map": cmd_map or [""]})
+        print(f"MPC commands for {', '.join(names)} from the central MPC on {relay_topic}")
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:
@@ -523,7 +580,7 @@ def main(
     # FleetMQ <-> ROS 2 bridge (ros_fmq_bridge, in the container). It reads the topics from this
     # device's config in the FleetMQ web app (SDK - ROS): it sends v2v_topic and publishes
     # remote_v2v_topic. Needs `sudo fleetmq start stream` on the host.
-    if remote_v2v_topic:
+    if remote_topics:
         bl.node("my_examples", "v2v_batcher.py", name="v2v_batcher",
                 params={"in_topic": car_topic, "out_topic": v2v_topic})
         # Older images have a bridge that takes the topics from these parameters instead
@@ -532,7 +589,11 @@ def main(
         # The go topics are added only when given (comma separated: not tested with the
         # older bridge, the newer one takes the topics from the web app config).
         pub_topics = [v2v_topic] + ([str(go_topic).strip()] if str(go_topic).strip() else [])
-        sub_topics = [str(remote_v2v_topic)] + parse_names(remote_go_topics)
+        sub_topics = remote_topics + parse_names(remote_go_topics)
+        if solver_here and mpc_mode == "central":          # plans for the other machines
+            pub_topics += [f"/{m}/mpc/cmd_json" for m in machines]
+        if mpc and mpc_mode == "central" and not mpc_host:  # this machine's plans
+            sub_topics.append(f"/{machine_name}/mpc/cmd_json")
         bl.node("ros_fmq_bridge", "bridge_node", name="fleetmq_bridge",
                 params={"publishTopics": ",".join(t.strip().lstrip("/") for t in pub_topics),
                         "subscribeTopics": ",".join(t.strip().lstrip("/") for t in sub_topics)},
@@ -545,9 +606,9 @@ def main(
         bl.node("my_examples", "go_relay.py", name="go_relay", params={"go_topics": remote_go})
 
     # Cars of this PC and of the other one (FleetMQ) as boxes on /v2v/markers, for Foxglove
-    if remote_v2v_topic and (follow or not is_sim):
+    if remote_topics and (follow or not is_sim):
         bl.node("my_examples", "v2v_markers.py", name="v2v_markers",
-                params={"json_topics": [car_topic, remote_v2v_topic],
+                params={"json_topics": [car_topic] + remote_topics,
                         "local_topic": car_topic})
 
     if use_foxglove:

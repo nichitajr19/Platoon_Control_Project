@@ -74,7 +74,11 @@ class V2VReceiver(Node):
         # the gate publishes on, so a remote leader needs this one.
         self.declare_parameter('leader_json_topic', '')
 
-        json_topic = self.get_parameter('leader_json_topic').value or self.get_parameter('json_topic').value
+        # several topics, comma separated: the leader may be on any of the other machines
+        topics = [t.strip() for t in
+                  str(self.get_parameter('leader_json_topic').value or
+                      self.get_parameter('json_topic').value).split(',') if t.strip()]
+        json_topic = ', '.join(topics)
         out_pose = self.get_parameter('out_pose_topic').value
         out_vel = self.get_parameter('out_vel_topic').value
         out_acc = self.get_parameter('out_acc_topic').value
@@ -85,7 +89,8 @@ class V2VReceiver(Node):
         self.pose_pub = self.create_publisher(PoseStamped, out_pose, 10)
         self.vel_pub = self.create_publisher(Twist, out_vel, 10)
         self.acc_pub = self.create_publisher(Float32, out_acc, 10)
-        self.create_subscription(String, json_topic, self.on_json, 10)
+        for t in topics:
+            self.create_subscription(String, t, self.on_json, 10)
 
         self.last_vehicle = None
         self.last_seq = None
