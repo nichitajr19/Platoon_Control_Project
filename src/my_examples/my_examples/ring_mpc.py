@@ -39,6 +39,21 @@ Differences from the first draft of the formulation:
   * soft gap constraint, active only after the dead time
   * positions re-anchored at every solve from the measured gaps: no lap counting, no modulo
   * uncontrolled cars (e.g. the disturbed one): command fixed to their measured speed
+
+String stability (ss_mode, default 'off'), after Wang, Long, Luo, Li, Fang, "Distributed MPC
+for Vehicle Platoon Control with String Stability" (CAC 2023), adapted to one centralized QP:
+
+    spacing error  e_i[j] = s_i[j] - s_ref[j] + k_i (g_ref + car_len)     (k_i: slots behind ref)
+    reference      the disturbed car (ref_car, predicted at its constant command), or, with no
+                   disturbed car, a virtual car at the mean speed with uniform spacing
+    chain          the cars behind the reference: c_1 (right behind it), c_2, ...
+    'paper'        (6g) trust region: |e_i[j] - e^a_i[j]| <= eps^p M1, e^a = previous plan
+                   one step later, M1 = max |e_c1| of the previous plan; (6f) at the first
+                   step only: |e_i[j]| <= gamma_p M1, gamma_p from ss_gamma down to ss_gamma_min
+    'pf'           predecessor: |e_{c_p}[j]| <= ss_gamma max |e_{c_(p-1)}| of the previous plan
+The infinity norms become pairs of linear rows; the bounds are constants from the previous plan,
+so the problem stays a QP. Every row has a slack (weight ss_rho), because the paper has no
+disturbances and we do. M1 and the predecessor bound are at least ss_floor.
 """
 import time
 from dataclasses import dataclass
@@ -74,11 +89,26 @@ class MPCConfig:
     w_term: float = 5.0      # multiplier of the state weights at the last step
     rho1: float = 1e3        # linear penalty of the gap slack (exact penalty)
     rho2: float = 1e3        # quadratic penalty of the gap slack
+    ss_mode: str = 'off'     # string stability: off | paper | pf (see the module docstring)
+    ss_gamma: Optional[float] = None  # paper: gamma of the 2nd car of the chain (None = 0.45);
+                                      # pf: predecessor ratio (None = 0.9); <= 0 = default
+    ss_gamma_min: float = 0.15  # paper: gamma of the last car of the chain (linear in between)
+    ss_eps: float = 0.8      # paper: trust region eps_p = ss_eps ** p (p = place in the chain);
+                             # the paper's 0.5 makes the ring oscillate (ring_mpc_sim.py)
+    ss_rho: float = 100.0    # linear and quadratic weight of the string-stability slack
+    ss_floor: float = 0.05   # [m] minimum M1 / predecessor error in the bounds
 
     @property
     def d(self) -> int:
         """Dead time in steps (length of the command buffer)."""
         return max(0, int(round((self.theta + self.latency) / self.dt)))
+
+    @property
+    def gamma(self) -> float:
+        """ss_gamma, or the default of ss_mode."""
+        if self.ss_gamma is not None and self.ss_gamma > 0:
+            return float(self.ss_gamma)
+        return 0.9 if self.ss_mode == 'pf' else 0.45
 
 
 @dataclass
@@ -92,6 +122,8 @@ class MPCResult:
     v_plan: np.ndarray       # (H+1, n) predicted speeds
     g_plan: np.ndarray       # (H+1, n) predicted gaps
     u_plan: np.ndarray       # (H, n) planned commands
+    e_plan: Optional[np.ndarray] = None  # (H+1, n) predicted spacing errors (ss_mode != off)
+    ss_slack: float = 0.0    # [m] largest violation of the string-stability bounds
 
 
 def car_model(dt, tau, d):
@@ -142,6 +174,8 @@ class RingMPC:
         self.z = None             # (n, d) commands sent, column 0 the newest
         self.last_u = None        # (n,) last command sent
         self.prev_sol = None      # previous QP solution (warm start, fallback)
+        self.prev_e = None        # (ref key, (H+1, n) error plan) of the previous solve
+        assert self.cfg.ss_mode in ('off', 'paper', 'pf'), f'ss_mode {self.cfg.ss_mode!r}'
         self._build()
 
     # ---------------------------------------------------------------- indices
@@ -154,13 +188,18 @@ class RingMPC:
     def _E(self, j, i):          # slack of the gap constraint, j = d+1 .. H
         return self.off_e + (j - self.d - 1) * self.n + i
 
+    def _S(self, j, i):          # slack of the string-stability rows, j = d+1 .. H
+        return self.off_ss + (j - self.d - 1) * self.n + i
+
     # ---------------------------------------------------------------- build once
     def _build(self):
         c, n, H, d, nx = self.cfg, self.n, self.cfg.horizon, self.d, self.nx
         self.off_u = (H + 1) * n * nx
         self.off_e = self.off_u + H * n
         self.j_gap = list(range(d + 1, H + 1))           # steps with a gap constraint
-        self.nz = self.off_e + len(self.j_gap) * n
+        self.ss = c.ss_mode != 'off'
+        self.off_ss = self.off_e + len(self.j_gap) * n
+        self.nz = self.off_ss + (len(self.j_gap) * n if self.ss else 0)
         self.lead = [(i - 1) % n for i in range(n)]
         self.has_lead = np.array([c.ring or i > 0 for i in range(n)])
         self.wrap = np.array([1.0 if (c.ring and i == 0) else 0.0 for i in range(n)])
@@ -205,11 +244,13 @@ class RingMPC:
         self.k_vref, self.k_gref = np.array(k_vref), np.array(k_gref)
         self.k_L, self.k_const = np.array(k_L), np.array(k_const)
         self.k_up = np.array(k_up)
-        ne = self.nz - self.off_e
+        ne = self.off_ss - self.off_e
+        nss = self.nz - self.off_ss
         P = 2 * self.R.T @ sp.diags(self.w) @ self.R
-        P = P + sp.diags(np.r_[np.zeros(self.off_e), 2 * c.rho2 * np.ones(ne)])
+        P = P + sp.diags(np.r_[np.zeros(self.off_e), 2 * c.rho2 * np.ones(ne),
+                               2 * c.ss_rho * np.ones(nss)])
         self.P = sp.triu(P).tocsc()
-        self.q_slack = np.r_[np.zeros(self.off_e), c.rho1 * np.ones(ne)]
+        self.q_slack = np.r_[np.zeros(self.off_e), c.rho1 * np.ones(ne), c.ss_rho * np.ones(nss)]
 
         # ---- constraints l <= A z <= u
         ar, ac, av = [], [], []
@@ -241,6 +282,11 @@ class RingMPC:
                 self.r_gap[a, i] = con([(X(j, ld, 0), 1.0), (X(j, i, 0), -1.0),
                                         (X(j, i, 1), -c.h_safe), (self._E(j, i), 1.0)])
         self.r_slack = np.array([con([(e, 1.0)]) for e in range(self.off_e, self.nz)], int)
+        if self.ss:   # lo_ij <= s_i[j] + S_ij  and  s_i[j] - S_ij <= hi_ij
+            self.r_ss_lo = np.array([[con([(X(j, i, 0), 1.0), (self._S(j, i), 1.0)])
+                                      for i in range(n)] for j in self.j_gap], int)
+            self.r_ss_hi = np.array([[con([(X(j, i, 0), 1.0), (self._S(j, i), -1.0)])
+                                      for i in range(n)] for j in self.j_gap], int)
         self.r_u = np.array([[con([(U(j, i), 1.0)]) for i in range(n)] for j in range(H)])
         self.k_acc = [k for k in range(H) if k + d <= H]
         self.r_acc = np.array([[con([(U(k, i), 1.0), (X(k + d, i, 1), -1.0)])
@@ -251,6 +297,9 @@ class RingMPC:
         self.hi = np.zeros(row[0])
         self.lo[self.r_slack], self.hi[self.r_slack] = 0.0, np.inf
         self.hi[self.r_gap] = np.inf
+        if self.ss:
+            self.lo[self.r_ss_lo], self.hi[self.r_ss_lo] = -np.inf, np.inf
+            self.lo[self.r_ss_hi], self.hi[self.r_ss_hi] = -np.inf, np.inf
 
         self.solver = osqp.OSQP()
         self.solver.setup(P=self.P, q=self.q_slack.copy(), A=self.Acon, l=self.lo, u=self.hi,
@@ -269,9 +318,66 @@ class RingMPC:
         self.prev_sol = None
 
     def reset(self):
-        self.z, self.last_u, self.prev_sol = None, None, None
+        self.z, self.last_u, self.prev_sol, self.prev_e = None, None, None, None
 
-    def solve(self, gaps, speeds, controlled=None, v_hold=None) -> MPCResult:
+    # ---------------------------------------------------------------- string stability
+    def _ss_targets(self, s, v, hold, L, g_ref, ref_car):
+        """Target positions (H+1, n) with e = s - target, the chain and the reference key."""
+        c, n, H = self.cfg, self.n, self.cfg.horizon
+        spacing = g_ref + c.car_len
+        j = np.arange(H + 1)
+        if ref_car is not None:
+            r = int(ref_car)
+            x = np.r_[s[r], v[r], self.z[r]]          # the reference car at its constant command
+            s_ref = np.empty(H + 1)
+            for k in range(H + 1):
+                s_ref[k] = x[0]
+                x = self.A1 @ x + self.B1[:, 0] * hold[r]
+            k_i = (np.arange(n) - r) % n
+            wrap = np.where(np.arange(n) < r, L, 0.0)     # cars in front of r in s: one lap
+            target = s_ref[:, None] - k_i[None, :] * spacing + wrap[None, :]
+            chain = [(r + k) % n for k in range(1, n)]
+            return target, chain, ('car', r)
+        # no disturbed car: virtual car at the mean speed, uniform spacing
+        base = s + np.arange(n) * spacing
+        target = (base.mean() + v.mean() * c.dt * j)[:, None] - np.arange(n)[None, :] * spacing
+        e0 = s - target[0]
+        rv = int(np.argmax(np.abs(e0)))               # chain from the most perturbed car
+        chain = [(rv + k) % n for k in range(n)]
+        return target, chain, ('virtual',)
+
+    def _ss_bounds(self, target, chain, key, s, ctrl):
+        """(lo, hi) of s_i[j] for j in j_gap, shape (len(j_gap), n); +-inf = no bound."""
+        c, n, H = self.cfg, self.n, self.cfg.horizon
+        J = np.array(self.j_gap)
+        lo = np.full((len(J), n), -np.inf)
+        hi = np.full((len(J), n), np.inf)
+        e_now = s - target[0]
+        prev = self.prev_e[1] if (self.prev_e is not None and self.prev_e[0] == key) else None
+        if prev is not None:                              # previous plan one step later
+            e_a = np.vstack([prev[1:], prev[-1:]])
+        m_of = lambda i: (np.abs(prev[:, i]).max() if prev is not None   # noqa: E731
+                          else abs(e_now[i]))
+        M1 = max(m_of(chain[0]), c.ss_floor)
+        n_ch = len(chain)
+        for p, i in enumerate(chain, start=1):
+            if not ctrl[i]:
+                continue
+            if c.ss_mode == 'paper':
+                if prev is not None:                      # (6g) trust region
+                    b = c.ss_eps ** p * M1
+                    lo[:, i] = target[J, i] + e_a[J, i] - b
+                    hi[:, i] = target[J, i] + e_a[J, i] + b
+                elif p >= 2:                              # (6f) at the first step
+                    f = (p - 2) / max(1, n_ch - 2)
+                    b = (c.gamma + f * (c.ss_gamma_min - c.gamma)) * M1
+                    lo[:, i], hi[:, i] = target[J, i] - b, target[J, i] + b
+            elif c.ss_mode == 'pf' and p >= 2:
+                b = c.gamma * max(m_of(chain[p - 2]), c.ss_floor)
+                lo[:, i], hi[:, i] = target[J, i] - b, target[J, i] + b
+        return lo, hi
+
+    def solve(self, gaps, speeds, controlled=None, v_hold=None, ref_car=None) -> MPCResult:
         """One MPC step.
 
         gaps:       (n,) bumper-to-bumper gap of each car to the car in front [m]
@@ -280,6 +386,8 @@ class RingMPC:
         controlled: (n,) bool, False = the MPC does not command that car (its command is
                     assumed constant = v_hold); None = all controlled
         v_hold:     (n,) assumed command of the uncontrolled cars; None = their speed
+        ref_car:    index of the disturbed car, reference of the string stability
+                    (ss_mode != off); None = virtual car at the mean speed
         """
         c, n, H, d = self.cfg, self.n, self.cfg.horizon, self.d
         gaps = np.asarray(gaps, float)
@@ -317,6 +425,9 @@ class RingMPC:
         hi[self.r_u] = np.where(ctrl, c.v_max, hold)[None, :]
         lo[self.r_acc] = np.where(ctrl, -c.tau * c.a_dec, -np.inf)[None, :]
         hi[self.r_acc] = np.where(ctrl, c.tau * c.a_acc, np.inf)[None, :]
+        if self.ss:
+            target, chain, key = self._ss_targets(s, v, hold, L, g_ref, ref_car)
+            lo[self.r_ss_lo], hi[self.r_ss_hi] = self._ss_bounds(target, chain, key, s, ctrl)
 
         t0 = time.perf_counter()
         self.solver.update(q=q, l=lo, u=hi)
@@ -343,7 +454,7 @@ class RingMPC:
             v_plan = xs[:, :, 1]
             s_plan = xs[:, :, 0]
             g_plan = s_plan[:, self.lead] - s_plan - c.car_len + self.wrap * L
-            slack = sol[self.off_e:]
+            slack = sol[self.off_e:self.off_ss]
             max_slack = float(slack.max()) if slack.size else 0.0
             u0 = np.clip(u_plan[0], 0.0, c.v_max)
         else:
@@ -354,12 +465,22 @@ class RingMPC:
             u0 = v.copy()
         u0[~ctrl] = hold[~ctrl]
 
+        e_plan, ss_slack = None, 0.0
+        if self.ss:
+            if sol is not None:
+                e_plan = s_plan - target
+                ss_slack = float(sol[self.off_ss:].max())
+                self.prev_e = (key, e_plan)
+            else:
+                self.prev_e = None
+
         if d > 0:                                # shift the delay buffer
             self.z = np.column_stack([u0, self.z[:, :-1]])
         self.last_u = u0.copy()
         return MPCResult(u=u0, ok=ok, status=status, solve_time=dt_solve,
                          iters=int(r.info.iter), max_slack=max_slack,
-                         v_plan=v_plan, g_plan=g_plan, u_plan=u_plan)
+                         v_plan=v_plan, g_plan=g_plan, u_plan=u_plan,
+                         e_plan=e_plan, ss_slack=ss_slack)
 
     def _shift(self, sol):
         """Solution moved one step forward (last step repeated): warm start / fallback."""
@@ -369,7 +490,8 @@ class RingMPC:
         out[:self.off_u] = np.vstack([xs[1:], xs[-1:]]).ravel()
         us = sol[self.off_u:self.off_e].reshape(H, n)
         out[self.off_u:self.off_e] = np.vstack([us[1:], us[-1:]]).ravel()
-        if self.nz > self.off_e:
-            es = sol[self.off_e:].reshape(-1, n)
-            out[self.off_e:] = np.vstack([es[1:], es[-1:]]).ravel()
+        for a, b in ((self.off_e, self.off_ss), (self.off_ss, self.nz)):   # slack blocks
+            if b > a:
+                es = sol[a:b].reshape(-1, n)
+                out[a:b] = np.vstack([es[1:], es[-1:]]).ravel()
         return out

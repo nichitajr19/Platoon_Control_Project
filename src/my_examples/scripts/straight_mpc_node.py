@@ -13,7 +13,8 @@ from v2v_receiver import parse_states   # one JSON object, or an array (v2v_batc
 
 PARAMS = ('horizon','theta','latency','tau','a_acc','a_dec','v_max','v_ref','gap_ref',
           'stop_buffer','d_min','h_safe','q_v','q_g','q_dv','r_du','w_term','rho1','rho2',
-          'robust_stop','rho_stop','max_fail')
+          'robust_stop','rho_stop','max_fail',
+          'ss_mode','ss_gamma','ss_gamma_min','ss_eps','ss_rho','ss_floor')
 
 
 class StraightMPCNode(Node):
@@ -32,7 +33,8 @@ class StraightMPCNode(Node):
         self.declare_parameter('max_state_age',0.5)
         self.declare_parameter('enabled',True)
         self.declare_parameter('wait_for_go',False)
-        for key in PARAMS: self.declare_parameter(key,getattr(dflt,key))
+        for key in PARAMS:
+            self.declare_parameter(key,-1.0 if key=='ss_gamma' else getattr(dflt,key))
         gp=lambda k:self.get_parameter(k).value
         names=[x for x in gp('vehicles') if x] or [f'svea_{chr(97+i)}' for i in range(int(gp('n_vehicles')))]
         self.names=names; self.idx={x:i for i,x in enumerate(names)}
@@ -51,8 +53,9 @@ class StraightMPCNode(Node):
         self.max_age=float(gp('max_state_age')); self.enabled=bool(gp('enabled'))
         self.started=not bool(gp('wait_for_go')); self.running=False
         rate=float(gp('rate'))
-        cfg=StraightMPCConfig(dt=1/rate,car_len=float(gp('car_length')),
-          **{k:type(getattr(dflt,k))(gp(k)) for k in PARAMS})
+        kw={k:type(getattr(dflt,k))(gp(k)) for k in PARAMS if k!='ss_gamma'}
+        kw['ss_gamma']=float(gp('ss_gamma')) if float(gp('ss_gamma'))>0 else None
+        cfg=StraightMPCConfig(dt=1/rate,car_len=float(gp('car_length')),**kw)
         self.mpc=StraightMPC(len(names),cfg)
         self.create_subscription(String,gp('json_topic'),self.on_json,50)
         for name in names:

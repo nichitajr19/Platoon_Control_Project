@@ -318,6 +318,77 @@ All runs: svea_c capped at 0.2 m/s for 3 s.
 
 ---
 
+## 5b. String stability (`mpc_string_stab:=off|paper|pf`)
+
+Adapted from Wang, Long, Luo, Li, Fang, *Distributed MPC for Vehicle Platoon Control with
+String Stability* (CAC 2023). The paper uses one MPC per car (predecessor + leader topology)
+and two constraints on the spacing error $y_i = p_i - p_0 + d_i$ (with respect to a reference
+car at constant speed), over the horizon $Y_i = [y_i(0) \dots y_i(N_p)]$:
+
+- (6f) $\|Y_i^*(0)\|_\infty \le \gamma_i \|Y_1^*(0)\|_\infty$, only at the first step;
+- (6g) $\|Y_i^p(t) - Y_i^a(t)\|_\infty \le \varepsilon_i \|Y_1^*(0)\|_\infty$, with $Y^a$ the
+  previous plan moved one step forward (a trust region);
+- $\gamma_i \in (0, 1)$ decreasing along the platoon, $\varepsilon_i = 0.5^i$,
+  $\alpha_i = \gamma_i + \sum \varepsilon_i (1 + \varepsilon_1) < 1$ gives
+  $\max|e_i| \le \alpha_i \max|e_1|$. It also uses a terminal constraint $x(N_p) = 0$; we keep
+  the terminal weight instead.
+
+**In our centralized QP** (`RingMPC`, `StraightMPC`, `ss_mode`):
+
+| | |
+|---|---|
+| error | $e_i[j] = s_i[j] - s_\text{ref}[j] + k_i (g_\text{ref} + L_\text{car})$, $k_i$ = slots behind the reference |
+| reference, ring | the disturbed car (the one with a `speed_cap`), predicted at its constant command; with no disturbed car, a virtual car at the mean speed with uniform spacing, and the chain starts at the most perturbed car |
+| reference, straight | car 0, with `gap_ref` |
+| chain | $c_1$ right behind the reference, $c_2$, ... |
+| `paper` | (6g): $\lvert e_i[j] - e^a_i[j]\rvert \le \varepsilon^p M_1$ with $M_1 = \max\lvert e_{c_1}\rvert$ of the previous plan; (6f) at the first step only, $\lvert e_i[j]\rvert \le \gamma_p M_1$, $\gamma$ linear from `ss_gamma` (0.45) to `ss_gamma_min` (0.15) |
+| `pf` | predecessor: $\lvert e_{c_p}[j]\rvert \le \gamma \max\lvert e_{c_{p-1}}\rvert$ of the previous plan, $\gamma$ = `ss_gamma` (0.9) |
+| norms | each $\lvert\cdot\rvert \le b$ is two linear rows, for $j = d+1 \dots H$; the bounds are constants from the previous plan, so it stays a QP |
+| soft | one slack per car and step, weight `ss_rho` (100), linear + quadratic: the paper has no disturbances, we do. $M_1$ and the predecessor bound are at least `ss_floor` (0.05 m) |
+
+**Offline results** (`analysis/ring_mpc_sim.py`, 7 cars, IDM a = 0.5, T = 1.0, svea_c at
+0.2 m/s for 3 s; MPC on from 10 s before the disturbance; window 40 s):
+
+| | IDM | MPC | MPC + paper | MPC + pf |
+|---|---|---|---|---|
+| mean speed [m/s] | 0.69 | 1.18 | 1.18 | 1.16 |
+| stopped [%] | 12.5 | 0 | 0 | 0 |
+| min gap [m] | 0.32 | 0.98 | 1.11 | 1.19 |
+| recovery [s] | never | 6.1 | 4.7 | 2.4 |
+| speed amplification max | 1.00 | 0.96 | 0.92 | 1.08 |
+| gap amplification max (c2.. vs c1) | 1.01 | 0.68 | 0.62 | **0.14** |
+| solve mean / max [ms] | - | 1.6 / 4.4 | 2.2 / 69 | 2.8 / 87 |
+| solver failures | - | 0 | 0 | 0 |
+
+![string stability](ring_mpc_string_stability.png)
+
+- **pf** keeps the gap errors behind the disturbed car small (0.14 of the first follower's),
+  recovers fastest and keeps the largest minimum gap. In the figure the whole ring slows down
+  to ~0.2 m/s together with the disturbed car, like a rigid platoon, and the followers copy its
+  speed a little more (speed amplification 1.08): the price of holding the spacing.
+- **paper with the paper's `eps = 0.5`** never settles (speed std 0.34 m/s after 100 s, also
+  with `ss_rho` 1 or 10): the trust region $0.5^p M_1$ is a few mm for the last cars, so the
+  plan cannot follow the model mismatch (real dead time, sampling) and the ring stays in a
+  limit cycle. With `eps = 0.8` (the default here) it works, but adds little to the plain MPC.
+- **MPC switched on in a jam** (`mpc_late`, `late_paper`, `late_pf`): same recovery (~42 s)
+  for the three; string stability does not speed up leaving a jam.
+- **MPC on 2 of 7 cars** (`--controlled 0,3`, the others IDM): mean speed 0.88 instead of 0.69,
+  no stops, recovery ~20 s (pf 18 s), gap amplification 0.91 (pf 0.73). Solve max up to
+  120-240 ms: more than one step; the mean is 5 ms.
+- **Straight platoon** (`analysis/straight_mpc_sim.py`, 7 cars, the leader at 0.2 m/s for 3 s):
+  largest gap error 1.86 m IDM, 0.61 m MPC, 0.53 m paper, **0.22 m pf**; gap amplification of
+  the last car 0.44 / 0.17 / 0.29 / **0.08**; speed amplification 0.50 / 0.85 / 0.84 / 0.95
+  (the IDM lets the gaps open instead).
+
+Reproduce:
+
+```bash
+python3 analysis/ring_mpc_sim.py --scenarios idm mpc mpc_paper mpc_pf
+python3 analysis/ring_mpc_sim.py --scenarios idm mpc mpc_paper mpc_pf --controlled 0,3
+python3 analysis/ring_mpc_sim.py --scenarios mpc_late late_paper late_pf
+python3 analysis/straight_mpc_sim.py
+```
+
 ## 6. Troubleshooting
 
 | Symptom | Cause / fix |

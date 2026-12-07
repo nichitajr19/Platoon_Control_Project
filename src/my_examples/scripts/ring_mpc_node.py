@@ -37,7 +37,20 @@ from my_examples.ring_mpc import MPCConfig, RingMPC, ring_gaps_from_xy
 from v2v_receiver import parse_states   # sibling script, as in v2v_stack.py
 
 MPC_PARAMS = ('horizon', 'theta', 'latency', 'tau', 'a_acc', 'a_dec', 'v_max', 'v_ref',
-              'd_min', 'h_safe', 'q_v', 'q_g', 'q_dv', 'r_du', 'w_term', 'rho1', 'rho2')
+              'd_min', 'h_safe', 'q_v', 'q_g', 'q_dv', 'r_du', 'w_term', 'rho1', 'rho2',
+              'ss_mode', 'ss_gamma', 'ss_gamma_min', 'ss_eps', 'ss_rho', 'ss_floor')
+
+
+def mpc_kwargs(dflt, get):
+    """MPCConfig fields from the node parameters (ss_gamma <= 0 = default of ss_mode)."""
+    out = {}
+    for name in MPC_PARAMS:
+        val = get(name)
+        if name == 'ss_gamma':
+            out[name] = float(val) if float(val) > 0 else None
+        else:
+            out[name] = type(getattr(dflt, name))(val)
+    return out
 
 
 class RingMPCNode(Node):
@@ -55,7 +68,7 @@ class RingMPCNode(Node):
         self.declare_parameter('enabled', True)
         self.declare_parameter('wait_for_go', False)
         for name in MPC_PARAMS:
-            self.declare_parameter(name, getattr(dflt, name))
+            self.declare_parameter(name, -1.0 if name == 'ss_gamma' else getattr(dflt, name))
 
         gp = lambda name: self.get_parameter(name).value   # noqa: E731
         names = [v for v in gp('vehicles') if v]
@@ -72,7 +85,7 @@ class RingMPCNode(Node):
 
         rate = float(gp('rate'))
         cfg = MPCConfig(dt=1.0 / rate, car_len=float(gp('car_length')), ring=True,
-                        **{name: type(getattr(dflt, name))(gp(name)) for name in MPC_PARAMS})
+                        **mpc_kwargs(dflt, gp))
         self.cfg = cfg
         self.mpc = RingMPC(len(names), cfg)
         self.running = False                 # True while the MPC publishes
@@ -101,7 +114,7 @@ class RingMPCNode(Node):
         self.get_logger().info(
             f'ring MPC for {", ".join(names)} (ring order), ring r={r} m at ({cx}, {cy}), '
             f'{rate:.0f} Hz, horizon {cfg.horizon} steps, dead time {self.mpc.d} steps, '
-            f'v_ref {cfg.v_ref} m/s, d_min {cfg.d_min} m'
+            f'v_ref {cfg.v_ref} m/s, d_min {cfg.d_min} m, string stability {cfg.ss_mode}'
             + ('' if self.enabled else ', DISABLED (/mpc/enable)')
             + ('' if self.started else ', waiting for /go'))
 
@@ -175,7 +188,9 @@ class RingMPCNode(Node):
             self.get_logger().info('MPC drives all the cars')
 
         controlled = self.cap < 0.0
-        res = self.mpc.solve(gaps, vs, controlled=controlled)
+        capped = np.flatnonzero(~controlled)
+        res = self.mpc.solve(gaps, vs, controlled=controlled,
+                             ref_car=int(capped[0]) if capped.size else None)
         for pub, u in zip(self.cmd_pub, res.u):
             pub.publish(Float32(data=float(u)))
 

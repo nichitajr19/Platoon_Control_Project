@@ -133,3 +133,19 @@ def test_failures_in_a_row_stop_publishing(monkeypatch):
     monkeypatch.setattr(osqp.OSQP, 'solve', lambda self: _Fail())
     valid = [mpc.solve(platoon(), np.full(N, 1.2), []).valid for _ in range(7)]
     assert valid == [True] * 5 + [False] * 2   # 5 shifted plans, then nothing
+
+
+@pytest.mark.parametrize('mode', ['paper', 'pf'])
+def test_string_stability_straight(mode):
+    """Equilibrium unchanged; with a slow leader the solver works and car 0 is the reference."""
+    mpc = make(ss_mode=mode)
+    res = mpc.solve(platoon(), np.full(N, 1.2), [])
+    assert res.ok and np.allclose(res.u, 1.2, atol=3e-2) and res.ss_slack < 1e-3
+    v = np.full(N, 1.2)
+    v[0] = 0.3
+    ctrl = np.ones(N, bool)
+    ctrl[0] = False
+    for _ in range(5):
+        res = mpc.solve(platoon(), v, [], controlled=ctrl)
+        assert res.ok and res.valid
+    assert np.allclose(res.e_plan[:, 0], 0.0)

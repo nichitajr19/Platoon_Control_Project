@@ -238,6 +238,10 @@ def main(
     mpc_rho2: float = 1000.0,         # straight MPC: quadratic safety slack penalty
     mpc_robust_stop: bool = False,    # straight MPC: soft stop lines, yellow dilemma zone, no command
                                       # when the solver fails (False = original behaviour)
+    mpc_string_stab: str = "off",     # mpc: string stability off | paper | pf (ring_mpc/README.md)
+    mpc_ss_gamma: float = -1.0,       # mpc: paper: gamma of the 2nd car; pf: ratio (<= 0: 0.45 / 0.9)
+    mpc_ss_eps: float = 0.8,          # mpc: paper: trust region eps^p (the paper's 0.5 oscillates)
+    mpc_ss_rho: float = 100.0,        # mpc: weight of the string-stability slack
     initial_gap: float = 1.5,         # straight track: bumper gap at startup [m]
     spacing: float = 1.7,             # loop queue: bumper gap between stopped cars [m]
     start_at_light: bool = False,     # queue all cars upstream of light_a
@@ -289,6 +293,11 @@ def main(
     # topic, so separate messages of several cars overwrite each other and get lost.
     car_topic = f"{v2v_topic}_local" if remote_v2v_topic else v2v_topic
     track = str(track).lower()
+    mpc_string_stab = str(mpc_string_stab).lower()
+    assert mpc_string_stab in ("off", "paper", "pf"), \
+        f"mpc_string_stab must be off, paper or pf, not {mpc_string_stab!r}"
+    ss_params = {"ss_mode": mpc_string_stab, "ss_gamma": float(mpc_ss_gamma),
+                 "ss_eps": float(mpc_ss_eps), "ss_rho": float(mpc_ss_rho)}
     if track == "floor2":
         track = "straight"   # alias: the floor2 lap driven as open progress (straight MPC)
     assert lead_strategy in ("minimum_time", "IDM"), f"lead_strategy must be minimum_time or IDM, not {lead_strategy!r}"
@@ -476,7 +485,7 @@ def main(
                         "enabled": mpc_enabled,
                         "v_ref": float(mpc_v_ref),
                         "horizon": int(mpc_horizon),
-                        "latency": float(mpc_latency)})
+                        "latency": float(mpc_latency), **ss_params})
 
     if is_sim and mpc and on_straight:
         bl.node("my_examples", "straight_mpc_node.py", name="straight_mpc",
@@ -490,7 +499,7 @@ def main(
                         "q_v": float(mpc_q_v), "q_g": float(mpc_q_g),
                         "q_dv": float(mpc_q_dv), "r_du": float(mpc_r_du),
                         "rho1": float(mpc_rho1), "rho2": float(mpc_rho2),
-                        "robust_stop": mpc_robust_stop})
+                        "robust_stop": mpc_robust_stop, **ss_params})
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
     if lights:

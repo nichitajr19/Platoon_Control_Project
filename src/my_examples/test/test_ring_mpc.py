@@ -72,3 +72,34 @@ def test_uncontrolled_car_keeps_its_speed():
     res = mpc.solve(gaps, np.full(n, 0.8), controlled=ctrl, v_hold=np.full(n, 0.3))
     assert res.ok and res.u[2] == pytest.approx(0.3)
     assert np.allclose(res.u_plan[:, 2], 0.3, atol=1e-3)
+
+
+@pytest.mark.parametrize('mode', ['paper', 'pf'])
+def test_string_stability_keeps_equilibrium(mode):
+    """At equilibrium the string-stability rows are inactive: same commands as without."""
+    n = 7
+    gaps = np.full(n, 2 * np.pi * 2.5 / n - 0.586)
+    for _ in range(3):
+        res = RingMPC(n, MPCConfig(v_ref=1.0, ss_mode=mode)).solve(gaps, np.full(n, 1.0))
+        assert res.ok and np.allclose(res.u, 1.0, atol=1e-2)
+        assert res.ss_slack < 1e-3
+
+
+def test_pf_bounds_hold_with_a_disturbed_car():
+    """pf: the plan of the chain behind the disturbed car respects the predecessor bound
+    (up to its slack), and the errors are those of the plan."""
+    n = 7
+    cfg = MPCConfig(ss_mode='pf')
+    mpc = RingMPC(n, cfg)
+    gaps = np.full(n, 2 * np.pi * 2.5 / n - cfg.car_len)
+    gaps[3] -= 0.5                       # car 3 too close to car 2
+    gaps[2] += 0.5
+    v = np.full(n, 1.0)
+    v[2] = 0.3                           # car 2 is the disturbed one
+    ctrl = np.ones(n, bool)
+    ctrl[2] = False
+    for _ in range(5):
+        res = mpc.solve(gaps, v, controlled=ctrl, ref_car=2)
+        assert res.ok
+    assert res.e_plan.shape == (cfg.horizon + 1, n)
+    assert abs(res.e_plan[0, 2]) < 1e-6  # the reference car has no error
