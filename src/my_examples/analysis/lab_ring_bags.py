@@ -171,6 +171,32 @@ def main():
               f'{r["v_mean"]:8.2f}{r["v_spread"]:8.2f}{r["stopped"]:8.1f}%{r["gap_min"]:9.2f}')
     print('* = a disturbance inside the phase')
 
+    # phases of experiment.py (/scenario/event from fleet_relay.py), when the bag has them;
+    # a "<name>_release" (end of a brake) stays in the phase of <name>
+    ev = [(t - t0, str(name)) for t, name in y.get('/scenario/event', [])
+          if not str(name).endswith('_release')]
+    ev = [e for i, e in enumerate(ev) if i == 0 or e[1] != ev[i - 1][1]]
+    if ev:
+        bounds = [t for t, _ in ev[1:]] + [g[-1]]
+        with open(os.path.join(a.out, 'events.csv'), 'w') as f:
+            f.write('event,start_s,end_s,mpc_on_pct,v_mean,v_spread,v_spread_last20,'
+                    'stopped_pct,gap_min\n')
+            print(f'\n{"event":<24}{"start":>6}{"MPC":>5}{"v mean":>8}{"spread":>8}'
+                  f'{"last 20s":>9}{"stopped":>9}{"gap min":>9}')
+            for (t1, name), t2 in zip(ev, bounds):
+                m = (g >= t1) & (g < t2)
+                if m.sum() < 10:
+                    continue
+                last = m & (g >= t2 - 20.0)
+                r = dict(event=name, start=t1, end=t2, mpc=100 * on[m].mean(),
+                         v_mean=v[:, m].mean(), v_spread=v[:, m].std(0).mean(),
+                         last=v[:, last].std(0).mean(), stopped=100 * (v[:, m] < 0.05).mean(),
+                         gap_min=gap[:, m].min())
+                f.write('{event},{start:.1f},{end:.1f},{mpc:.0f},{v_mean:.3f},{v_spread:.3f},'
+                        '{last:.3f},{stopped:.1f},{gap_min:.3f}\n'.format(**r))
+                print(f'{name:<24}{t1:6.0f}{r["mpc"]:4.0f}%{r["v_mean"]:8.2f}{r["v_spread"]:8.2f}'
+                      f'{r["last"]:9.2f}{r["stopped"]:8.1f}%{r["gap_min"]:9.2f}')
+
     def shade(ax, label=False):
         for s, e in segments(on):
             ax.axvspan(g[s], g[e - 1], color=BLUE, alpha=0.10, lw=0)
