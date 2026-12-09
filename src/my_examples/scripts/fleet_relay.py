@@ -9,6 +9,8 @@
        /scenario/event        std_msgs/String   name of the current phase (for the bags)
        /light_a/state         std_msgs/String   'Rd' / 'Gr' at 2 Hz, only with drive_light (the
                                                 light on the ring, floor2 ring_light:=true)
+       /light_a/marker        visualization_msgs/Marker   the light in Foxglove / RViz, as the
+                                                traffic_light node (grey until a run starts)
 
 Parameters:
   fleet_topic  the host's fleet JSON topic, e.g. /yuhao/fleet_json
@@ -16,6 +18,7 @@ Parameters:
   max_age      [s] older states are ignored (FleetMQ delivers the last message again)
   drive_light  true: this relay is the light_a of this machine. Green until the schedule
                sets it (the followers start with red), published only after the first state.
+  light_pos    [x, y] of light_a, for the marker
 
 Only what changed is published (my_examples/fleet_cmd.py, FleetApplier); a new run sets
 everything again.
@@ -26,6 +29,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Float32, String
+from visualization_msgs.msg import Marker
 
 from my_examples.fleet_cmd import FleetApplier
 
@@ -49,6 +53,9 @@ class FleetRelay(Node):
         self.light = None                    # 'Rd' / 'Gr' once a state arrived (drive_light)
         if self.declare_parameter('drive_light', False).value:
             self.light_pub = self.create_publisher(String, '/light_a/state', 10)
+            self.marker_pub = self.create_publisher(Marker, '/light_a/marker', 1)
+            self.light_pos = [float(v) for v in
+                              self.declare_parameter('light_pos', [0.0, 0.0]).value]
             self.create_timer(0.5, self.publish_light)
         else:
             self.light_pub = None
@@ -56,8 +63,21 @@ class FleetRelay(Node):
                                + ', '.join(f'{c} (/{ns})' for c, ns in local.items()))
 
     def publish_light(self):
-        if self.light_pub is not None and self.light is not None:
+        if self.light_pub is None:
+            return
+        if self.light is not None:
             self.light_pub.publish(String(data=self.light))
+        m = Marker()                         # as el2425 traffic_light.py: sphere 0.5 m at z 1
+        m.header.frame_id = 'map'
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.type, m.action = Marker.SPHERE, Marker.ADD
+        m.pose.position.x, m.pose.position.y, m.pose.position.z = *self.light_pos, 1.0
+        m.pose.orientation.w = 1.0
+        m.scale.x = m.scale.y = m.scale.z = 0.5
+        m.color.r, m.color.g, m.color.b = {'Rd': (1.0, 0.0, 0.0), 'Gr': (0.0, 0.5, 0.0)}.get(
+            self.light, (0.5, 0.5, 0.5))
+        m.color.a = 1.0
+        self.marker_pub.publish(m)
 
     def on_state(self, msg):
         acts = self.app.update(msg.data)

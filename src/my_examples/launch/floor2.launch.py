@@ -692,7 +692,8 @@ def main(
         relay_cars = [f"{names[0]}:self"] if not is_sim else names
         bl.node("my_examples", "fleet_relay.py", name="fleet_relay",
                 params={"fleet_topic": fleet_topic, "cars": relay_cars,
-                        "drive_light": ring_light})
+                        "drive_light": ring_light,
+                        "light_pos": [float(v) for v in active_light_pos[:2]] or [0.0, 0.0]})
         print(f"fleet state on {fleet_topic} ("
               + ("experiment.py runs here" if fleet_host else "from another machine")
               + f"), applied to {', '.join(names)}")
