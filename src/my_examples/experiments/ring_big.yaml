@@ -1,5 +1,5 @@
 # One run, every comparison: IDM vs MPC, braking, string stability, fewer controlled cars,
-# speed steps. Ring r 2.5, 9 cars, launched with same_spacing:=true (h = T, d_min = s0).
+# speed steps. Ring r 2.5, 8 or 9 cars, launched with same_spacing:=true (h = T, d_min = s0).
 # Times in seconds after go; see my_examples/fleet_cmd.py for the keys.
 #   ros2 run my_examples experiment.py ring_big --fleet-topic /yuhao/fleet_json \
 #       --go-topic /yuhao/go_json --n 8 [--cars yuhao_a,...,svea7]
@@ -22,7 +22,7 @@ steps:
   - {at: 230, event: mpc_ss_pf, ss: pf}
   - {at: 260, event: mpc_ss_pf_brake, cap: {'@1': 0.0}, for: 3}
   # --- fewer controlled cars (the others drive with the IDM), no ss constraint
-  - {at: 320, event: mpc_few, ss: 'off', controlled: ['@0', '@3', '@6', '@8']}
+  - {at: 320, event: mpc_few, ss: 'off', controlled: ['@0', '@2', '@4', '@6']}
   - {at: 350, event: mpc_few_brake, cap: {'@1': 0.0}, for: 3}
   # --- speed steps, MPC then IDM (below the spacing limit)
   - {at: 410, event: mpc_step_04, controlled: all, v_ref: 0.4}

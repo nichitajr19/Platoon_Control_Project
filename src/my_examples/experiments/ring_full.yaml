@@ -1,8 +1,8 @@
 # The long lab test: everything of ring_big.yaml, then the traffic light on the ring.
-# Ring r 2.5, 9 cars, launched on EVERY machine with same_spacing:=true ring_light:=true
+# Ring r 2.5, 8 or 9 cars, launched on EVERY machine with same_spacing:=true ring_light:=true
 # fleet_topic:=/<host>/fleet_json (the light is set by this schedule on every machine).
 #   ros2 run my_examples experiment.py ring_full --fleet-topic /yuhao/fleet_json \
-#       --go-topic /yuhao/go_json --n <cars on the host> --cars <all 9 in ring order>
+#       --go-topic /yuhao/go_json --n <cars on the host + 1 (MPC)> --cars <all in ring order>
 # Cars are '@k' = the k-th car of `cars` (slot k); @1 brakes, so it must be simulated.
 # About 15.5 min. Light block: 3 red/green cycles with the IDM, then 3 with the MPC; at red
 # the car that stops for the light is not MPC-controlled (it publishes a speed cap), the
@@ -20,7 +20,7 @@ steps:
   - {at: 230, event: mpc_ss_pf, ss: pf}
   - {at: 260, event: mpc_ss_pf_brake, cap: {'@1': 0.0}, for: 3}
   # --- fewer controlled cars (the others drive with the IDM), no ss constraint
-  - {at: 320, event: mpc_few, ss: 'off', controlled: ['@0', '@3', '@6', '@8']}
+  - {at: 320, event: mpc_few, ss: 'off', controlled: ['@0', '@2', '@4', '@6']}
   - {at: 350, event: mpc_few_brake, cap: {'@1': 0.0}, for: 3}
   # --- speed steps, MPC then IDM (below the spacing limit)
   - {at: 410, event: mpc_step_04, controlled: all, v_ref: 0.4}

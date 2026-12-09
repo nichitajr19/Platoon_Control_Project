@@ -53,7 +53,8 @@ def layout(host, n_sim, real, light=True, light_angle=20.0, extra=None):
     for k, car in enumerate(real):
         slot = n_sim + k
         others = [V2V.format(m=host)] + [V2V.format(m=c) for c in real if c != car]
-        out[car] = {'args': dict(common, is_sim='false', vehicle_names=car, first_slot=str(slot),
+        out[car] = {'args': dict(common, is_sim='false', real_ld='true', vehicle_names=car,
+                                 first_slot=str(slot),
                                  first_leader=cars[slot - 1], v2v_topic=V2V.format(m=car),
                                  remote_v2v_topic=','.join(others),
                                  remote_go_topics=f'/{host}/go_json', mpc_host='false'),
@@ -63,7 +64,7 @@ def layout(host, n_sim, real, light=True, light_angle=20.0, extra=None):
 
 
 def launch_cmd(args):
-    order = ['is_sim', 'track', 'follow', 'wait_for_go', 'use_lidar', 'use_acc_estimator',
+    order = ['is_sim', 'track', 'follow', 'real_ld', 'wait_for_go', 'use_lidar', 'use_acc_estimator',
              'vehicle_names', 'total_slots', 'first_slot', 'first_leader']
     keys = [k for k in order if k in args] + [k for k in args if k not in order]
     parts = [f'{k}:={args[k]}' for k in keys]
@@ -95,8 +96,8 @@ def main():
     machines, cars = layout(a.host, a.sim, real, not a.no_light, a.light_angle, extra)
     n = len(cars)
     print(f'# {n} cars in ring order (slot 0 ..): {", ".join(cars)}')
-    if n != 9:
-        print('# note: the schedules are written for 9 cars (@0..@8)')
+    if n < 8:
+        print('# note: the schedules are written for 8 or 9 cars (@0..@7, @1 brakes)')
     for m, d in machines.items():
         print(f'\n# ---------------------------------------------------------------- {m}')
         print(launch_cmd(d['args']))
