@@ -83,6 +83,14 @@ main() {
     fi
 
     withdefault CONTAINER_NAME "$REPOSITORY_NAME"
+
+    # DDS discovery inside the container (util/run passes them as environment variables).
+    # PCs with several simulated cars: SUBNET + UDPv4 (otherwise >= 3 cars are not found).
+    # The SVEA (arm64, Jetson): LOCALHOST, so its topics do not reach the other machines.
+    # Override per run, e.g.  DDS_RANGE=LOCALHOST DDS_TRANSPORTS=DEFAULT util/run
+    # (DEFAULT: Fast DDS default transports, shared memory included)
+    withdefault DDS_RANGE      "$(is_arm64 && echo LOCALHOST || echo SUBNET)"
+    withdefault DDS_TRANSPORTS "$(is_arm64 && echo DEFAULT || echo UDPv4)"
     withdefault SHARED_VOLUME  "$BUILD_CONTEXT/src:$WORKSPACE/src"
     
     if istrue DEBUG; then
@@ -101,6 +109,8 @@ main() {
         echovar IMAGE_PUSH
         echovar CONTAINER_NAME
         echovar SHARED_VOLUME
+        echovar DDS_RANGE
+        echovar DDS_TRANSPORTS
         echo
     fi
 }

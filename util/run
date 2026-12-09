@@ -21,7 +21,13 @@ append ARGS \
     -it \
     -v "$SHARED_VOLUME" \
     -e "TERM=xterm-256color" \
+    -e "ROS_AUTOMATIC_DISCOVERY_RANGE=$DDS_RANGE" \
     --rm
+
+# Fast DDS over UDP only (no shared memory between processes): needed on the PCs with sim cars
+if [ "$DDS_TRANSPORTS" != "DEFAULT" ]; then
+    append ARGS -e "FASTDDS_BUILTIN_TRANSPORTS=$DDS_TRANSPORTS"
+fi
 
 # Enable device access for non-dev / non-macOS hosts
 if ! (istrue DEV || is_darwin); then
