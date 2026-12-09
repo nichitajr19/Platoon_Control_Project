@@ -178,6 +178,9 @@ def add_car_following(bl, name: str, leader, p: dict, use_acc_estimator: bool,
                 "car_length": SVEA_LENGTH,
                 "time_gap": p["time_gap"],
                 "idm_accel": p["idm_accel"],
+                "min_gap": p["min_gap"],
+                "idm_decel": p["idm_decel"],
+                "max_decel": p["max_decel"],
                 "ring": p["ring"],
                 "map_obstacle_stop": p["map_obstacle_stop"],
                 "speed_source": "mpc" if p["mpc"] else "idm",   # p["mpc"]: this car is commanded
@@ -215,6 +218,8 @@ def main(
     ab_test: bool = False,
     speed_mode: str = "constant",
     lights: bool = True,
+    light_nodes: bool = True,         # lights: false = start no light node here; the cars read
+                                      # /light_x/state from another machine (FleetMQ), one clock
     map_obstacle_stop: bool = True,
     n_vehicles: int = 1,
     use_acc_estimator: bool = True,
@@ -230,12 +235,23 @@ def main(
     follow: bool = False,             # sim: car following (IDM, static_path_follower_yuhao) with V2V
     idm_time_gap: float = 1.5,        # follow: IDM desired time gap T [s]
     idm_accel: float = 1.0,           # follow: IDM maximum acceleration a [m/s^2]
+    idm_min_gap: float = 0.5,         # follow: IDM minimum gap s0 [m] (bumper to bumper)
+    idm_decel: float = 1.0,           # follow: IDM comfortable deceleration b [m/s^2]
+    idm_max_decel: float = -1.0,      # follow: braking limit of the IDM [m/s^2]; <= 0 = none
     lead_strategy: str = "minimum_time",  # follow, loop: traffic-light strategy of the first car (minimum_time | IDM)
     mpc: bool = False,                # follow + ring/straight: centralized MPC, IDM as fallback
     mpc_enabled: bool = True,         # mpc: False = start with the IDM, switch on with /mpc/enable
     mpc_v_ref: float = 1.2,           # mpc: cruise speed [m/s]
     mpc_horizon: int = 40,            # mpc: prediction horizon [steps of 0.1 s]
     mpc_latency: float = 0.0,         # mpc: extra loop delay [s] added to the dead time in the MPC model
+    mpc_time_gap: float = 0.4,        # mpc: h of the safety gap d_min + h v [s] (the IDM's T)
+    mpc_min_gap: float = 0.3,         # mpc: d_min of the safety gap [m] (the IDM's s0)
+    mpc_accel: float = 1.0,           # mpc: acceleration limit [m/s^2] (the IDM's a)
+    mpc_decel: float = 1.3,           # mpc: braking limit [m/s^2]
+    same_spacing: bool = False,       # true: IDM and MPC share the spacing and the limits:
+                                      # h = idm_time_gap, d_min = idm_min_gap, a_acc = idm_accel,
+                                      # braking limit mpc_decel for both (fair IDM vs MPC tests)
+    mpc_clock_correction: bool = True,  # mpc: estimate the clock offset of every sender
     mpc_gap_ref: float = 1.5,         # straight MPC: desired bumper gap [m]
     mpc_q_v: float = 1.0,             # straight MPC: speed tracking weight
     mpc_q_g: float = 0.5,             # straight MPC: gap tracking weight
@@ -295,7 +311,25 @@ def main(
     mpc = str(mpc).lower() in ("true", "1", "yes")
     mpc_enabled = str(mpc_enabled).lower() in ("true", "1", "yes")
     start_at_light = str(start_at_light).lower() in ("true", "1", "yes")
+    light_nodes = str(light_nodes).lower() in ("true", "1", "yes")
     mpc_robust_stop = str(mpc_robust_stop).lower() in ("true", "1", "yes")
+    same_spacing = str(same_spacing).lower() in ("true", "1", "yes")
+    mpc_clock_correction = str(mpc_clock_correction).lower() in ("true", "1", "yes")
+    # spacing policy and limits: IDM gap s0 + v T (+ dynamic term), MPC safety gap d_min + h v
+    idm_max_decel = float(idm_max_decel)
+    limits = {"h_safe": float(mpc_time_gap), "d_min": float(mpc_min_gap),
+              "a_acc": float(mpc_accel), "a_dec": float(mpc_decel)}
+    if same_spacing:
+        limits = {"h_safe": float(idm_time_gap), "d_min": float(idm_min_gap),
+                  "a_acc": float(idm_accel), "a_dec": float(mpc_decel)}
+        idm_max_decel = float(mpc_decel)
+    if follow:
+        print(f"IDM: T {float(idm_time_gap)} s, s0 {float(idm_min_gap)} m, a {float(idm_accel)}, "
+              f"b {float(idm_decel)}, braking limit "
+              f"{idm_max_decel if idm_max_decel > 0 else 'none'}"
+              + (f" | MPC: h {limits['h_safe']} s, d_min {limits['d_min']} m, "
+                 f"a_acc {limits['a_acc']}, a_dec {limits['a_dec']}" if mpc else "")
+              + (" (same_spacing)" if same_spacing else ""))
     names_arg = parse_names(vehicle_names)
     if names_arg:
         assert len(set(names_arg)) == len(names_arg), f"duplicated names in vehicle_names: {names_arg}"
@@ -332,8 +366,8 @@ def main(
     light_count = max(1, min(len(LIGHT_NAMES), int(light_count)))
     active_light_names = LIGHT_NAMES[:light_count]
     active_light_pos = LIGHT_POS[:2 * light_count]
-    assert not start_at_light or (is_sim and track in ("loop", "straight") and lights), \
-        "start_at_light:=true requires the simulated loop or straight track with lights:=true"
+    assert not start_at_light or (track in ("loop", "straight") and lights), \
+        "start_at_light:=true requires the loop or straight track with lights:=true"
     on_ring = track == "ring"
     on_straight = track == "straight"
     # Keep the waypoint order used by the path follower (counter-clockwise).
@@ -354,8 +388,25 @@ def main(
                  fillet_radius=fillet_radius, real_ld=real_ld, wait_for_go=wait_for_go,
                  light_pos=active_light_pos, light_names=active_light_names, use_lights=lights,
                  ring=ring, map_obstacle_stop=map_obstacle_stop and not on_ring,
-                 time_gap=idm_time_gap, idm_accel=idm_accel, lead_strategy=lead_strategy,
+                 time_gap=idm_time_gap, idm_accel=idm_accel, min_gap=float(idm_min_gap),
+                 idm_decel=float(idm_decel), max_decel=idm_max_decel, lead_strategy=lead_strategy,
                  v2v_topic=car_topic)
+
+    def slot_poses() -> list:
+        """Start poses of the total_slots cars of ALL the machines (each takes first_slot..)."""
+        if on_ring:
+            return poses_on_ring(*ring, total_slots)
+        if start_at_light:
+            # The loop and open-progress MPC use the same physical waypoint path;
+            # seed either controller in the same queue at the selected stop line.
+            return poses_queued_at_light(POINTS, total_slots, SVEA_LENGTH, float(spacing),
+                                         LIGHT_POS[0], LIGHT_POS[1],
+                                         stand_off=float(light_stand_off))
+        if on_straight:
+            return poses_in_platoon(route_points, total_slots, SVEA_LENGTH, float(initial_gap))
+        if total_slots == 1:
+            return [(initial_pose_x, initial_pose_y, initial_pose_a)]
+        return poses_along_path(POINTS, total_slots)
 
     def commanded(name: str) -> bool:
         """Does the MPC command this car (speed_source:=mpc)?"""
@@ -369,13 +420,13 @@ def main(
         # is given): print it, it is where the car must be put down.
         default_pose = [float(initial_pose_x), float(initial_pose_y), float(initial_pose_a)] == \
             [-7.4, -15.4, 0.9]
-        if on_ring and default_pose:
-            initial_pose_x, initial_pose_y, initial_pose_a = \
-                poses_on_ring(*ring, total_slots)[first_slot]
+        use_slot = default_pose and (on_ring or start_at_light or on_straight or total_slots > 1)
+        if use_slot:
+            initial_pose_x, initial_pose_y, initial_pose_a = slot_poses()[first_slot]
         print(f"real car {real_name}: initial pose x={float(initial_pose_x):.2f} "
               f"y={float(initial_pose_y):.2f} yaw={float(initial_pose_a):.2f} rad "
               f"({math.degrees(float(initial_pose_a)):.0f} deg)"
-              + (f", ring slot {first_slot} of {total_slots}" if on_ring and default_pose else ""))
+              + (f", slot {first_slot} of {total_slots}" if use_slot else ""))
         if os.environ.get("ROS_AUTOMATIC_DISCOVERY_RANGE", "").upper() != "LOCALHOST":
             print("several real SVEAs (all in the 'self' namespace) must not share DDS: "
                   "export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST on each car")
@@ -447,20 +498,7 @@ def main(
         # total_slots / first_slot: with cars on two PCs, each PC takes its own slots of the
         # same spacing, so the cars of the two simulations do not overlap.
         names = names_arg or [vehicle_name(i) for i in range(n_vehicles)]
-        if on_ring:
-            slots = poses_on_ring(*ring, total_slots)
-        elif start_at_light:
-            # The loop and open-progress MPC use the same physical waypoint path;
-            # seed either controller in the same queue at the selected stop line.
-            slots = poses_queued_at_light(POINTS, total_slots, SVEA_LENGTH, float(spacing),
-                                          LIGHT_POS[0], LIGHT_POS[1],
-                                          stand_off=float(light_stand_off))
-        elif on_straight:
-            slots = poses_in_platoon(route_points, total_slots, SVEA_LENGTH, float(initial_gap))
-        elif total_slots == 1:
-            slots = [(initial_pose_x, initial_pose_y, initial_pose_a)]
-        else:
-            slots = poses_along_path(POINTS, total_slots)
+        slots = slot_poses()
         INITIAL_POSES = dict(zip(names, slots[first_slot:first_slot + n_vehicles]))
 
         bl.node("nav2_map_server", "map_server",
@@ -560,6 +598,8 @@ def main(
                       "horizon": int(mpc_horizon),
                       "latency": float(mpc_latency),
                       "controlled": mpc_sel or [""],
+                      "clock_correction": mpc_clock_correction,
+                      **limits,
                       **ss_params}
         print(f"MPC ({mpc_mode}) on {machine_name} for {', '.join(mpc_names)}; commands here for "
               f"{', '.join(names)}" + "".join(f"; {m}: {', '.join(c)}" for m, c in machines.items()
@@ -585,7 +625,10 @@ def main(
         print(f"MPC commands for {', '.join(names)} from the central MPC on {relay_topic}")
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
-    if lights:
+    if lights and not light_nodes:
+        print(f"lights: no light node here, {', '.join(active_light_names)} state from another "
+              f"machine (FleetMQ: {', '.join(n + '/state' for n in active_light_names)})")
+    if lights and light_nodes:
         for i, light_name in enumerate(active_light_names):
             bl.include("el2425", "traffic_light.xml",
                        name=light_name,

@@ -161,6 +161,9 @@ class static_path_follower(rx.Node):
     gap_mode = rx.Parameter('euclidean')     # euclidean: straight line | path: arc length along the path, forward
     idm_accel = rx.Parameter(1.0)            # [m/s^2] IDM maximum acceleration a (car following)
     time_gap = rx.Parameter(1.5)             # [s] IDM desired time gap T to the car in front
+    min_gap = rx.Parameter(0.5)              # [m] IDM minimum gap s0 to the car in front (bumper to bumper)
+    idm_decel = rx.Parameter(1.0)            # [m/s^2] IDM comfortable deceleration b
+    max_decel = rx.Parameter(-1.0)           # [m/s^2] braking limit of the IDM output; <= 0 = none
     car_length = rx.Parameter(0.0)           # [m] subtracted from the centre distance: the IDM gap is bumper to bumper
     use_lights = rx.Parameter(True)          # False: ignore the traffic lights (no light = red otherwise)
     ring = rx.Parameter([0.0, 0.0, 0.0])     # [cx, cy, radius]: radius > 0 = drive on this circle (ccw) instead of `points`
@@ -558,10 +561,10 @@ class static_path_follower(rx.Node):
             """
             acceleration = float(self.idm_accel)      
             desired_velocity = self.target_velocity
-            safe_distance = 0.5  # Minimum safe distance to the robot in front
+            safe_distance = float(self.min_gap)  # minimum gap s0 to the robot in front
             working_distance = 5.0  # Distance within which the vehicle starts to decelerate for the robot in front
             reaction_time = float(self.time_gap)  # desired time gap T to the robot in front
-            b = 1.0  # Comfortable deceleration 
+            b = float(self.idm_decel)  # comfortable deceleration
 
             first_term_acceleration = acceleration * (1 - (self.last_velocity / desired_velocity) ** 4)
             
@@ -575,7 +578,10 @@ class static_path_follower(rx.Node):
             else:
                 second_term_acceleration = 0.0
 
-            velocity = self.last_velocity + min((first_term_acceleration + second_term_acceleration), acceleration) * self.DELTA_TIME
+            accel = min(first_term_acceleration + second_term_acceleration, acceleration)
+            if float(self.max_decel) > 0.0:           # same braking limit as the MPC (a_dec)
+                accel = max(accel, -float(self.max_decel))
+            velocity = self.last_velocity + accel * self.DELTA_TIME
             velocity = max(0.0, min(velocity, self.target_velocity))
             
         return velocity
