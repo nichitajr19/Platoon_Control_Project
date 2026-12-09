@@ -6,11 +6,13 @@
 #   bash src/my_examples/analysis/ring_vs_idm_batch.sh [scenario ...]     (inside the container)
 #
 # Scenarios: idm mpc mpc_pf mpc_paper mpc_3of7 mpc_1of7 mpc_late (default: all).
+# PARAMS="0.5 1.0" runs one (a, T) only (default: the three of week 5, ';'-separated).
 # Bags: analysis/bags/vs_<scenario>_a<a>_T<T>. Figures: python3 ring_vs_idm_plot.py
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCEN=${*:-idm mpc mpc_pf mpc_paper mpc_3of7 mpc_1of7 mpc_late}
 export T_DIST=${T_DIST:-30} T_AFTER=${T_AFTER:-115}
-for P in "1.0 1.5" "1.0 0.8" "0.5 1.0"; do
+IFS=';' read -ra PLIST <<< "${PARAMS:-1.0 1.5;1.0 0.8;0.5 1.0}"
+for P in "${PLIST[@]}"; do
     set -- $P; A=$1; T=$2
     IDM="idm_accel:=$A idm_time_gap:=$T"
     MPC="mpc:=true mpc_time_gap:=$T mpc_min_gap:=0.5 mpc_accel:=$A mpc_v_ref:=1.2"

@@ -4,9 +4,9 @@
     ros2 run my_examples go.py          # at least one listener
     ros2 run my_examples go.py 7        # N cars: wait until 7 nodes listen to /go
 
-Waits (up to 15 s) until the expected number of nodes listens to /go, publishes
-once and exits. With N cars, a publish after the first listener only reached the
-cars already discovered: the others never started.
+Waits (up to 60 s) until the expected number of nodes listens to /go, then publishes
+it for 2 s (5 Hz) and exits. With N cars, a single publish only reached the nodes
+already discovered: the others never started.
 Every node waiting for /go starts (step_test, static_path_follower with wait_for_go).
 """
 import sys
@@ -15,7 +15,7 @@ import time
 import rclpy
 from std_msgs.msg import Empty
 
-TIMEOUT = 15.0  # [s] maximum wait for the subscribers
+TIMEOUT = 60.0  # [s] maximum wait for the subscribers
 
 
 def main():
@@ -34,9 +34,10 @@ def main():
     if n == 0:
         node.get_logger().error(f"nobody listens to /go after {TIMEOUT:.0f} s: is the node running?")
     else:
-        pub.publish(Empty())
-        rclpy.spin_once(node, timeout_sec=0.2)   # let the message go out before exiting
-        node.get_logger().info(f"GO sent to {n} subscriber(s)")
+        for _ in range(10):                      # repeated: a node matched late still gets it
+            pub.publish(Empty())
+            rclpy.spin_once(node, timeout_sec=0.2)
+        node.get_logger().info(f"GO sent to {pub.get_subscription_count()} subscriber(s)")
 
     node.destroy_node()
     rclpy.shutdown()

@@ -41,7 +41,11 @@ def load(bags, scen, a, T):
     if not os.path.isdir(path):
         return None
     cars, gaps, caps = rm.read_bag(path)
-    car, td, te, cap = rm.disturbance(caps)
+    try:
+        car, td, te, cap = rm.disturbance(caps)
+    except ValueError as e:                      # e.g. a car missed the go
+        print(f'{os.path.basename(path)}: skipped ({e})')
+        return None
     t_end = min(d['t'][-1] for d in cars.values())
     return dict(cars=cars, car=car, td=td,
                 before=rm.window_metrics(cars, gaps, td - 15, td),

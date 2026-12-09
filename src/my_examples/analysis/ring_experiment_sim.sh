@@ -4,6 +4,7 @@
 #
 #   bash src/my_examples/analysis/ring_experiment_sim.sh [schedule] [name] [extra launch args]
 #   bash ring_experiment_sim.sh ring_light light_sim_01          (default: ring_light)
+#   N=8 bash ring_experiment_sim.sh ring_full full_sim_8         (8 cars, as the lab 2026-12-09)
 #
 # Inside the container. Launches floor2 (track ring, 9 cars svea_a..svea_i, IDM a 0.5 T 1.0,
 # same_spacing, MPC, ring_light, fleet_topic /team3/fleet_json), records a bag, runs the
@@ -11,7 +12,7 @@
 # Uses ROS_DOMAIN_ID 78 (nothing else must run on it).
 SCHED=${1:-ring_light}; NAME=${2:-${SCHED}_sim_$(date +%H%M%S)}
 shift 2 2>/dev/null; EXTRA="$*"
-N=9
+N=${N:-9}
 CARS=$(for i in $(seq 0 $((N - 1))); do printf "svea_\\x$(printf %x $((97 + i)))\n"; done | paste -sd,)
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BAGS="$HERE/bags"; LOG="$BAGS/logs_$NAME"; mkdir -p "$LOG"; rm -rf "$BAGS/$NAME"
@@ -31,7 +32,7 @@ ros2 launch my_examples floor2.launch.py track:=ring n_vehicles:=$N follow:=true
     mpc:=true mpc_enabled:=false ring_light:=true fleet_topic:=/team3/fleet_json $EXTRA \
     > "$LOG/launch.log" 2>&1 &
 for i in $(seq 300); do      # the cars start one after the other
-    ros2 topic list 2>/dev/null | grep -q "/svea_i/idm/speed_cap" && break
+    ros2 topic list 2>/dev/null | grep -q "/${CARS##*,}/idm/speed_cap" && break
     sleep 1
 done
 echo "stack up after ${i} s"; sleep 5

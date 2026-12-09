@@ -15,10 +15,13 @@ and for all the runs together:
   string.png    string stability: the speed dip of each car after the same brake, by its
                 position behind the braked car (IDM, MPC, MPC + ss pf, MPC on half the cars)
   summary.png   speed spread and time stopped, IDM vs MPC, for each test
+  sim_vs_real.png   when a run's label starts with 'sim': the same metrics, simulation
+                (that run) next to the lab runs (the others)
   summary.csv
 """
 import argparse
 import math
+import re
 import os
 
 import numpy as np
@@ -94,10 +97,20 @@ def metrics(r, t1, t2):
                 gap_min=float(r['gap'][:, m].min()), v_mean=float(r['v'][:, m].mean()))
 
 
+def is_real(name):
+    """svea7, svea1 ... are real SVEAs; svea_a, yuhao_a ... simulated."""
+    return re.fullmatch(r'svea\d+', name) is not None
+
+
+def cars_text(r):
+    k = sum(is_real(c) for c in r['names'])
+    return f'{r["n"]} cars, ' + (f'{k} real' if k else 'all simulated')
+
+
 def car_style(name, braked):
     if name == braked:
         return dict(color=ORANGE, lw=2.2, zorder=4)
-    if name.startswith('svea'):
+    if is_real(name):
         return dict(color=BLUE, lw=1.6, zorder=3)
     return dict(color=GRAY, lw=1.0, alpha=0.8, zorder=2)
 
@@ -114,10 +127,12 @@ def speed_panel(ax, r, t_ref, t1, t2, braked=None, shade=None):
     style(ax)
 
 
-def legend(fig, braked, y=0.005):
+def legend(fig, braked, y=0.005, real=True):
     from matplotlib.lines import Line2D
     h = [Line2D([], [], color=BLUE, lw=1.6), Line2D([], [], color=GRAY, lw=1.0)]
     lab = ['real SVEAs', 'simulated cars']
+    if not real:
+        h, lab = h[1:], lab[1:]
     if braked:
         h.insert(0, Line2D([], [], color=ORANGE, lw=2.2))
         lab.insert(0, f'{braked} (stops for 3 s)')
@@ -140,9 +155,9 @@ def fig_brake(r, label, out, plt):
         ax.set_xlabel('time from the stop [s]', fontsize=12)
     axes[0].set_ylabel('speed [m/s]', fontsize=12)
     fig.suptitle(f'One car stops for 3 s: the IDM makes a stop-and-go wave, the MPC absorbs it '
-                 f'({r["n"]} cars, 4 real)', x=0.01, ha='left', fontsize=16, fontweight='bold',
+                 f'({cars_text(r)})', x=0.01, ha='left', fontsize=16, fontweight='bold',
                  color=TEXT)
-    legend(fig, braked)
+    legend(fig, braked, real=any(is_real(c) for c in r['names']))
     fig.tight_layout(rect=(0, 0.07, 1, 0.965))
     fig.savefig(os.path.join(out, f'{label}_brake.png'), dpi=160)
     plt.close(fig)
@@ -173,7 +188,7 @@ def fig_jam(r, label, out, plt):
                  f'{i["spread"]:.2f} → {j["spread"]:.2f} m/s, stopped {i["stopped"]:.0f} % → '
                  f'{j["stopped"]:.0f} %', x=0.01, ha='left', fontsize=15, fontweight='bold',
                  color=TEXT)
-    legend(fig, braked)
+    legend(fig, braked, real=any(is_real(c) for c in r['names']))
     fig.tight_layout(rect=(0, 0.06, 1, 0.97))
     fig.savefig(os.path.join(out, f'{label}_jam.png'), dpi=160)
     plt.close(fig)
@@ -234,7 +249,7 @@ def fig_light(r, label, out, plt):
     axes[0].set_ylabel('speed [m/s]', fontsize=12)
     fig.suptitle('Traffic light on the ring, 25 s red then green: with the MPC the queue starts '
                  'together', x=0.01, ha='left', fontsize=16, fontweight='bold', color=TEXT)
-    legend(fig, None)
+    legend(fig, None, real=any(is_real(c) for c in r['names']))
     fig.tight_layout(rect=(0, 0.07, 1, 0.965))
     fig.savefig(os.path.join(out, f'{label}_light.png'), dpi=160)
     plt.close(fig)
@@ -315,6 +330,54 @@ def light_block(r, mode):
     return {k: float(np.mean([m[k] for m in ms])) for k in ms[0]}
 
 
+def last_start(r, mode):
+    """Mean start-up delay [s] of the last waiting car over the greens of one mode."""
+    q = [queue_startup(r, tg) for tr, tg in greens(r) if mode_at(r, tg - 1) == mode
+         and tg - tr > 20]
+    q = [x[-1] for x in q if len(x) >= 2]
+    return float(np.mean(q)) if q else float('nan')
+
+
+def fig_sim_vs_real(rows, runs, out, plt):
+    sims = [l for l, _ in runs if l.startswith('sim')]
+    reals = [l for l, _ in runs if not l.startswith('sim')]
+    tests = ['one car\nstops 3 s', 'jam', 'green\nlight']
+    panels = (('spread', 'speed spread [m/s]', range(3)),
+              ('stopped', 'time stopped [%]', range(3)),
+              ('last_start', 'last waiting car starts\nafter green [s]', [2]))
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5), gridspec_kw=dict(width_ratios=[3, 3, 1.3]))
+    bars = (('IDM', sims, ORANGE, 0.45, '//', -0.3), ('IDM', reals, ORANGE, 1.0, '', -0.1),
+            ('MPC', sims, BLUE, 0.45, '//', 0.1), ('MPC', reals, BLUE, 1.0, '', 0.3))
+    for ax, (key, lab, ts) in zip(axes, panels):
+        ts = list(ts)
+        for mode, labels, c, alpha, hatch, dx in bars:
+            for xi, t in enumerate(ts):
+                vals = [r[key] for r in rows if r['test'] == t and r['mode'] == mode
+                        and r['run'] in labels and key in r]
+                if not vals:
+                    continue
+                ax.bar(xi + dx, np.mean(vals), 0.19, color=c, alpha=alpha, hatch=hatch,
+                       edgecolor='white', lw=1.5)
+                if len(vals) > 1:
+                    ax.scatter([xi + dx] * len(vals), vals, color=TEXT, s=12, zorder=5)
+        ax.set_xticks(range(len(ts)))
+        ax.set_xticklabels([tests[t] for t in ts], fontsize=11)
+        ax.set_ylabel(lab, fontsize=12)
+        style(ax)
+    from matplotlib.patches import Patch
+    h = [Patch(facecolor=ORANGE, alpha=0.45, hatch='//', edgecolor='white'),
+         Patch(facecolor=ORANGE), Patch(facecolor=BLUE, alpha=0.45, hatch='//', edgecolor='white'),
+         Patch(facecolor=BLUE)]
+    fig.legend(h, ['IDM, simulation', 'IDM, lab', 'MPC, simulation', 'MPC, lab'],
+               loc='lower center', ncol=4, frameon=False, fontsize=12)
+    fig.suptitle('Simulation vs lab, same schedule (ring_full): simulation ' + ', '.join(sims)
+                 + ', lab ' + ', '.join(reals) + ' (dots: each lab run)', x=0.01, ha='left',
+                 fontsize=14, fontweight='bold', color=TEXT)
+    fig.tight_layout(rect=(0, 0.08, 1, 0.95))
+    fig.savefig(os.path.join(out, 'sim_vs_real.png'), dpi=160)
+    plt.close(fig)
+
+
 def fig_summary(rows, out, plt):
     tests = ['one car stops 3 s\n(40 s after)', 'jam\n(IDM vs MPC on in it)',
              'green light\n(10 s green)']
@@ -360,15 +423,19 @@ def main():
         j = fig_jam(r, label, a.out, plt)
         fig_light(r, label, a.out, plt)
         li, lm = light_block(r, 'IDM'), light_block(r, 'MPC')
+        li['last_start'], lm['last_start'] = last_start(r, 'IDM'), last_start(r, 'MPC')
         for test, (mi, mm) in enumerate(((b[0], b[1]), j, (li, lm))):
             rows.append(dict(run=label, test=test, mode='IDM', **mi))
             rows.append(dict(run=label, test=test, mode='MPC', **mm))
         print(f'{label}: brake spread IDM {b[0]["spread"]:.2f} MPC {b[1]["spread"]:.2f}; '
               f'jam {j[0]["spread"]:.2f} -> {j[1]["spread"]:.2f}; green stopped IDM '
               f'{li["stopped"]:.0f} % MPC {lm["stopped"]:.0f} %')
-    fig_startup(runs, a.out, plt)
-    fig_string(runs, a.out, plt)
-    fig_summary(rows, a.out, plt)
+    lab = [(l, r) for l, r in runs if not l.startswith('sim')]
+    fig_startup(lab, a.out, plt)
+    fig_string(lab, a.out, plt)
+    fig_summary([r for r in rows if not r['run'].startswith('sim')], a.out, plt)
+    if len(lab) < len(runs):
+        fig_sim_vs_real(rows, runs, a.out, plt)
     names = ['brake', 'jam', 'green']
     with open(os.path.join(a.out, 'summary.csv'), 'w') as f:
         f.write('run,test,mode,spread,stopped_pct,gap_min,v_mean\n')
