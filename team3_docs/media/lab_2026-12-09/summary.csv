@@ -1,0 +1,13 @@
+run,test,mode,spread,stopped_pct,gap_min,v_mean
+full06,brake,IDM,0.362,13.7,0.22,0.594
+full06,brake,MPC,0.066,0.8,0.68,0.585
+full06,jam,IDM,0.331,6.5,0.29,0.648
+full06,jam,MPC,0.062,0.0,0.79,0.754
+full06,green,IDM,0.363,54.3,0.23,0.340
+full06,green,MPC,0.111,7.2,0.46,0.461
+full03,brake,IDM,0.336,17.6,0.20,0.468
+full03,brake,MPC,0.090,0.9,0.58,0.607
+full03,jam,IDM,0.394,25.5,0.18,0.496
+full03,jam,MPC,0.079,0.0,0.69,0.646
+full03,green,IDM,0.358,57.2,0.21,0.302
+full03,green,MPC,0.153,10.7,0.43,0.456

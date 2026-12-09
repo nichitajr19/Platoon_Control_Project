@@ -1,0 +1,7 @@
+t_green_s,green_s,mode,mpc_on_pct,queue,passed,first_cross_s,queue_cleared_s,mean_headway_s,startup_delay_last_s
+715.1,10.1,IDM,0,6,3,1.99,nan,2.80,7.99
+750.1,10.0,IDM,0,6,4,1.58,nan,2.57,8.18
+785.2,34.9,MPC,71,6,8,2.04,15.44,2.70,7.64
+845.2,10.0,MPC,100,5,4,1.35,nan,2.27,1.05
+880.1,10.1,MPC,100,5,3,2.79,nan,2.95,0.89
+915.1,14.1,MPC,72,5,4,1.36,nan,2.90,0.96

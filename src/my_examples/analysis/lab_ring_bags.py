@@ -199,7 +199,13 @@ def main():
     cx, cy, R = (float(x) for x in a.ring.split(','))
     y = load(a.host_bag)
     c = load(a.car_bag) if a.car_bag else {}
-    t0 = y['/go'][0][0] if '/go' in y else min(v[0][0] for v in y.values())
+    t0 = min(v[0][0] for v in y.values())
+    if '/go' in y:                              # the LAST go: an aborted start may come first
+        gos = [t for t, _ in y['/go']]
+        starts = [t for i, t in enumerate(gos) if i == 0 or t - gos[i - 1] > 5.0]
+        t0 = starts[-1]
+        if len(starts) > 1:
+            print(f'{len(starts)} go signals in the bag: times from the last one')
 
     # every car's states, from every JSON topic of the host bag
     st = {k: [] for k in names}

@@ -536,7 +536,10 @@ class static_path_follower(rx.Node):
             self.gap_pub.publish(Float32(data=float(self.gap)))
         self.vdes_pub.publish(Float32(data=float(velocity)))
         cap = -1.0 if self.speed_override is None else self.speed_override
-        if self.ring_light and velocity_light < velocity_follow - 1e-3:
+        # only while the red light binds: v_light = target_velocity otherwise, and an MPC
+        # command above a lowered v_ref must not look like a light cap
+        if (self.ring_light and velocity_light < velocity_follow - 1e-3
+                and velocity_light < float(self.target_velocity) - 1e-3):
             # the red light, not the car in front, sets the speed: published as a cap, so a
             # central MPC stops commanding this car (as for set_speed) until the light binds no more
             cap = velocity_light if cap < 0 else min(cap, velocity_light)
