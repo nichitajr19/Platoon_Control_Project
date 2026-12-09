@@ -14,6 +14,10 @@ Parameters (declared on the node):
   cmd_topic_map   ['car:/topic', ...] command topic of a car ('' = /<car>/mpc/cmd); the
                   real SVEA listens to /self/mpc/cmd
   plan_len        central: commands of the plan sent to the other machines (10 = 1 s)
+  clock_correction  true: estimate each sender's clock offset from its messages
+                  (my_examples/clock_offset.py) and store the stamps on this machine's
+                  clock, so the state ages are right without synchronized clocks
+  clock_latency   [s] one-way delay assumed for the fastest message of a corrected sender
 
 A "speed_cap" field in the JSON (v2v_gate.py) marks a capped car also when it runs on
 another machine; the /<car>/idm/speed_cap topic does the same for this machine's cars.
@@ -24,6 +28,7 @@ import uuid
 import numpy as np
 from std_msgs.msg import Float32, String
 
+from my_examples.clock_offset import ClockOffset
 from my_examples.mpc_cmd import (cmd_topic, machine_cmd_topic, pack_plans, parse_machines,
                                  parse_topic_map)
 from v2v_receiver import parse_states
@@ -46,6 +51,8 @@ class MpcIO:
         machines = parse_machines([m for m in decl('machines', ['']).value if m])
         tmap = parse_topic_map(decl('cmd_topic_map', ['']).value)
         self.plan_len = int(decl('plan_len', 10).value)
+        self.clock = (ClockOffset(latency=float(decl('clock_latency', 0.05).value))
+                      if decl('clock_correction', True).value else None)
         assert self.mode in ('central', 'replicated'), f'mode must be central or replicated'
         for car in set(local) | {c for cs in machines.values() for c in cs}:
             assert car in self.idx, f'{car} is not in vehicles {self.names}'
@@ -90,13 +97,23 @@ class MpcIO:
                 i = self.idx.get(d['vehicle_id'])
                 if i is None:
                     continue
+                stamp = float(d['timestamp'])
+                if self.clock is not None:      # the stamp on this machine's clock
+                    stamp = self.clock.local_stamp(d['vehicle_id'], stamp, time.time())
                 self.states[i] = (float(d['position_x']), float(d['position_y']),
-                                  float(d['yaw']), float(d['velocity']), float(d['timestamp']),
+                                  float(d['yaw']), float(d['velocity']), stamp,
                                   time.monotonic())
                 if 'speed_cap' in d:
                     self.caps[i] = float(d['speed_cap'])
             except (ValueError, KeyError, TypeError) as e:
                 self.node.get_logger().warn(f'bad V2V JSON: {e}', throttle_duration_sec=5.0)
+
+    def clock_note(self):
+        """' clock offsets: svea7 +0.34 s' for the log, '' if every clock agrees."""
+        offs = {k: o for k, o in (self.clock.offsets() if self.clock else {}).items() if o}
+        if not offs:
+            return ''
+        return '; clock offsets: ' + ', '.join(f'{k} {o:+.2f} s' for k, o in sorted(offs.items()))
 
     def on_cap(self, i, msg):
         self.caps[i] = float(msg.data)

@@ -194,7 +194,8 @@ class RingMPCNode(Node):
             return
         s = np.array(self.stats)
         self.get_logger().info(f'solve {s.mean():.1f} / {s.max():.1f} ms (mean / max), '
-                               f'{self.fails} failures, {int((self.cap >= 0).sum())} capped')
+                               f'{self.fails} failures, {int((self.cap >= 0).sum())} capped'
+                               + self.io.clock_note())
         self.stats, self.fails = [], 0
 
 
