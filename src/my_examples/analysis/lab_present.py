@@ -12,6 +12,8 @@ to the distance it travelled (svea4 reports about 56 % of its true speed). Write
   light      one red -> green cycle at the ring light, IDM vs MPC
 and for all the runs together:
   startup.png   start-up delay of the waiting cars at green, by position in the queue
+  string.png    string stability: the speed dip of each car after the same brake, by its
+                position behind the braked car (IDM, MPC, MPC + ss pf, MPC on half the cars)
   summary.png   speed spread and time stopped, IDM vs MPC, for each test
   summary.csv
 """
@@ -265,6 +267,47 @@ def fig_startup(runs, out, plt):
     plt.close(fig)
 
 
+STRING = (('idm_brake', 'IDM', ORANGE, 'o'), ('mpc_brake', 'MPC', BLUE, 'o'),
+          ('mpc_ss_pf_brake', 'MPC + string-stability bound (pf)', DARK, 's'),
+          ('mpc_few_brake', 'MPC on half of the cars, IDM on the others', GRAY, '^'))
+
+
+def string_dips(r, ev):
+    """Speed dip [m/s] of the braked car and of each car behind it, in that order."""
+    g, tb = r['g'], r['ev'][ev]
+    pre, post = (g >= tb - 5) & (g < tb), (g >= tb) & (g < tb + 20)
+    order = [(1 + k) % r['n'] for k in range(r['n'])]
+    return [float(r['v'][i, pre].mean() - r['v'][i, post].min()) for i in order]
+
+
+def fig_string(runs, out, plt):
+    fig, ax = plt.subplots(figsize=(11, 6.2))
+    for label, r in runs:
+        idm_clean = metrics(r, r['ev']['idm_brake'] - 20, r['ev']['idm_brake'])['stopped'] < 2
+        for ev, name, c, mk in STRING:
+            if ev == 'idm_brake' and not idm_clean:
+                continue                 # already a stop-and-go wave before the brake
+            d = string_dips(r, ev)
+            ax.plot(np.arange(len(d)), d, color=c, marker=mk, ms=7, lw=1.8,
+                    ls='-' if label == runs[0][0] else ':', alpha=0.9,
+                    label=name if label == runs[0][0] else None)
+    style(ax)
+    ax.set_ylim(0, 1.0)
+    ax.set_xlabel('position behind the braked car (0 = the car that stops for 3 s)', fontsize=12)
+    ax.set_ylabel('largest speed drop [m/s]', fontsize=12)
+    fig.legend(frameon=False, fontsize=11, loc='lower center', ncol=2,
+               bbox_to_anchor=(0.5, 0.0))
+    ax.set_title('String stability after the same 3 s stop: the drop shrinks along the string only '
+                 'with the MPC\n(solid: ' + runs[0][0] + ', dotted: '
+                 + ', '.join(l for l, _ in runs[1:]) + ')', loc='left', fontsize=13,
+                 color=TEXT, fontweight='bold')
+    fig.text(0.01, 0.115, 'IDM only where the ring was steady before the brake.',
+             fontsize=9, color=TEXT2)
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+    fig.savefig(os.path.join(out, 'string.png'), dpi=160)
+    plt.close(fig)
+
+
 def light_block(r, mode):
     """Metrics over the greens of one mode (the whole cycles red + green)."""
     gs = [(tr, tg) for tr, tg in greens(r) if mode_at(r, tg - 1) == mode and tg - tr > 20]
@@ -324,6 +367,7 @@ def main():
               f'jam {j[0]["spread"]:.2f} -> {j[1]["spread"]:.2f}; green stopped IDM '
               f'{li["stopped"]:.0f} % MPC {lm["stopped"]:.0f} %')
     fig_startup(runs, a.out, plt)
+    fig_string(runs, a.out, plt)
     fig_summary(rows, a.out, plt)
     names = ['brake', 'jam', 'green']
     with open(os.path.join(a.out, 'summary.csv'), 'w') as f:
