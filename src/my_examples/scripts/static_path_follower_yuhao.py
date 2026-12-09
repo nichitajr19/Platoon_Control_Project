@@ -313,6 +313,9 @@ class static_path_follower(rx.Node):
         # (real speed if calibrated_speed), < 0 = back to target_velocity. See scripts/set_speed.py.
         self.speed_override = None
         self.create_subscription(Float32, 'set_speed', self.on_set_speed, 10)
+        # target speed of the whole fleet, from fleet_relay.py (scripts/experiment.py)
+        self.create_subscription(Float32, '/fleet/v_ref', self.on_fleet_v_ref,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         # centralized MPC (speed_source = mpc): last command and when it arrived
         assert self.speed_source in ('idm', 'mpc'), f"speed_source must be idm or mpc, not {self.speed_source!r}"
         self.mpc_cmd = None
@@ -343,6 +346,15 @@ class static_path_follower(rx.Node):
         self.speed_override = None if msg.data < 0 else float(msg.data)
         self.get_logger().info("speed back to target_velocity" if self.speed_override is None
                                else f"speed capped at {self.speed_override:.2f} m/s")
+
+    def on_fleet_v_ref(self, msg):
+        v = float(msg.data)
+        if v < 0.0 or v == float(self.target_velocity):
+            return
+        # the instance attribute hides the rx.Parameter from here on
+        self.target_velocity = v
+        self.controller.target_velocity = v
+        self.get_logger().info(f"target speed {v:.2f} m/s")
 
     def on_mpc_cmd(self, msg):
         self.mpc_cmd = float(msg.data)

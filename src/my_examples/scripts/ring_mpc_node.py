@@ -30,15 +30,17 @@ back to the IDM, and the MPC restarts from scratch when the states come back.
     ros2 run my_examples ring_mpc_node.py --ros-args -p n_vehicles:=7
     ros2 topic pub --once /mpc/enable std_msgs/msg/Bool "{data: false}"   # IDM again
 """
+import json
 import math
 import time
 
 import numpy as np
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Empty, Float32, Float32MultiArray, String
 
-from my_examples.ring_mpc import MPCConfig, RingMPC, ring_gaps_from_xy
+from my_examples.ring_mpc import MPCConfig, RingMPC, apply_config, ring_gaps_from_xy
 from mpc_io import MpcIO                # sibling script, as v2v_receiver in v2v_stack.py
 
 MPC_PARAMS = ('horizon', 'theta', 'latency', 'tau', 'a_acc', 'a_dec', 'v_max', 'v_ref',
@@ -108,6 +110,9 @@ class RingMPCNode(Node):
 
         self.create_subscription(Bool, '/mpc/enable', self.on_enable, 10)
         self.create_subscription(Empty, '/go', self.on_go, 10)
+        # runtime changes from fleet_relay.py: {"v_ref", "ss_mode", "ss_gamma", "controlled"}
+        self.create_subscription(String, '/mpc/config', self.on_config,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.t_pub = self.create_publisher(Float32, '/mpc/solve_time', 10)
         self.slack_pub = self.create_publisher(Float32, '/mpc/max_slack', 10)
         self.status_pub = self.create_publisher(String, '/mpc/status', 10)
@@ -127,8 +132,30 @@ class RingMPCNode(Node):
 
     # ------------------------------------------------------------ inputs
     def on_enable(self, msg):
+        if bool(msg.data) == self.enabled:
+            return
         self.enabled = bool(msg.data)
         self.get_logger().info('MPC enabled' if self.enabled else 'MPC disabled: the IDM drives')
+
+    def on_config(self, msg):
+        try:
+            changes = apply_config(self.cfg, self.names, json.loads(msg.data))
+        except (ValueError, TypeError, KeyError) as e:
+            self.get_logger().error(f'bad /mpc/config {msg.data!r}: {e}')
+            return
+        cfg, selected, rebuild = changes
+        if selected is not None:
+            self.selected = selected
+        if rebuild:                          # the QP changes shape: new solver, warm restart
+            self.mpc = RingMPC(len(self.names), cfg)
+            self.running = False
+        self.cfg = cfg
+        self.mpc.cfg = cfg                   # v_ref is read at every solve
+        n_sel = int(self.selected.sum())
+        self.get_logger().info(
+            f'config: v_ref {cfg.v_ref} m/s, string stability {cfg.ss_mode}'
+            + (f' (gamma {cfg.ss_gamma})' if cfg.ss_gamma else '')
+            + f', {n_sel} of {len(self.names)} cars controlled' + (', solver rebuilt' if rebuild else ''))
 
     def on_go(self, _msg):
         if not self.started:

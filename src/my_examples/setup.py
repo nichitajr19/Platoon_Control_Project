@@ -17,6 +17,7 @@ setup(
         (f'share/{name}/launch', glob('launch/*.xml') + glob('launch/**/*.xml')),
         (f'share/{name}/launch', glob('launch/*.py') + glob('launch/**/*.py')),
         (f'share/{name}/params', glob('params/*.yaml') + glob('params/**/*.yaml')),
+        (f'share/{name}/experiments', glob('experiments/*.yaml')),
         (f'lib/{name}', glob('scripts/*.py')),
     ],
     install_requires=['setuptools'],

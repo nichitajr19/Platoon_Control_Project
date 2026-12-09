@@ -55,6 +55,7 @@ The infinity norms become pairs of linear rows; the bounds are constants from th
 so the problem stays a QP. Every row has a slack (weight ss_rho), because the paper has no
 disturbances and we do. M1 and the predecessor bound are at least ss_floor.
 """
+import dataclasses
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -63,7 +64,8 @@ import numpy as np
 import osqp
 import scipy.sparse as sp
 
-__all__ = ['MPCConfig', 'MPCResult', 'RingMPC', 'car_model', 'ring_gaps_from_xy']
+__all__ = ['MPCConfig', 'MPCResult', 'RingMPC', 'apply_config', 'car_model',
+           'ring_gaps_from_xy']
 
 
 @dataclass
@@ -495,3 +497,32 @@ class RingMPC:
                 es = sol[a:b].reshape(-1, n)
                 out[a:b] = np.vstack([es[1:], es[-1:]]).ravel()
         return out
+
+
+def apply_config(cfg, names, d):
+    """(new MPCConfig, new selected mask or None, solver rebuild needed) for a /mpc/config dict.
+
+    ss_gamma <= 0 or null = default of ss_mode; controlled [] = all the cars.
+    """
+    changes = {}
+    if d.get('v_ref') is not None:
+        v = float(d['v_ref'])
+        if v < 0.0:
+            raise ValueError('v_ref must be >= 0')
+        changes['v_ref'] = v
+    if d.get('ss_mode') is not None:
+        if d['ss_mode'] not in ('off', 'pf', 'paper'):
+            raise ValueError(f'unknown ss_mode {d["ss_mode"]}')
+        changes['ss_mode'] = str(d['ss_mode'])
+    if 'ss_gamma' in d:
+        g = d['ss_gamma']
+        changes['ss_gamma'] = float(g) if g is not None and float(g) > 0 else None
+    selected = None
+    if d.get('controlled') is not None:
+        sel = [str(c) for c in d['controlled'] if c]
+        unknown = set(sel) - set(names)
+        if unknown:
+            raise ValueError(f'controlled cars not in vehicles: {sorted(unknown)}')
+        selected = np.array([not sel or name in sel for name in names])
+    rebuild = any(k in changes and changes[k] != getattr(cfg, k) for k in ('ss_mode', 'ss_gamma'))
+    return dataclasses.replace(cfg, **changes), selected, rebuild

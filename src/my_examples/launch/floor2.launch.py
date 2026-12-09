@@ -296,6 +296,9 @@ def main(
     go_topic: str = "",               # JSON go topic go_all.py sends on from this machine (FleetMQ); '' = none
     remote_go_topics: str = "",       # JSON go topics of the other machines, comma separated: go_relay.py
                                       # turns them into /go here; '' = none
+    fleet_topic: str = "",            # experiment.py fleet state, the same on every machine, e.g.
+                                      # /yuhao/fleet_json (the host's): fleet_relay.py applies it
+                                      # here; the machine named in it publishes it over FleetMQ
 ):
     # conversion of string parameters to boolean
     is_sim = str(is_sim).lower() in ("true", "1", "yes")
@@ -347,6 +350,9 @@ def main(
     mpc_mode = str(mpc_mode).lower()
     assert mpc_mode in ("central", "replicated"), f"mpc_mode must be central or replicated, not {mpc_mode!r}"
     machine_name = str(machine_name).strip() or (v2v_topic.strip("/").split("/")[0] or "team3")
+    fleet_topic = str(fleet_topic).strip()
+    assert not fleet_topic or fleet_topic.startswith("/"), f"fleet_topic {fleet_topic!r}: start with /"
+    fleet_host = bool(fleet_topic) and fleet_topic.strip("/").split("/")[0] == machine_name
     # With another PC (FleetMQ) the cars publish on a local topic and v2v_batcher.py packs all
     # of them into one message on v2v_topic: the FleetMQ SDK keeps only the latest message of a
     # topic, so separate messages of several cars overwrite each other and get lost.
@@ -653,6 +659,8 @@ def main(
         # older bridge, the newer one takes the topics from the web app config).
         pub_topics = [v2v_topic] + ([str(go_topic).strip()] if str(go_topic).strip() else [])
         sub_topics = remote_topics + parse_names(remote_go_topics)
+        if fleet_topic:                                      # experiment.py runs on the host
+            (pub_topics if fleet_host else sub_topics).append(fleet_topic)
         if solver_here and mpc_mode == "central":          # plans for the other machines
             pub_topics += [f"/{m}/mpc/cmd_json" for m in machines]
         if mpc and mpc_mode == "central" and not mpc_host:  # this machine's plans
@@ -661,6 +669,15 @@ def main(
                 params={"publishTopics": ",".join(t.strip().lstrip("/") for t in pub_topics),
                         "subscribeTopics": ",".join(t.strip().lstrip("/") for t in sub_topics)},
                 env={"PYTHONUNBUFFERED": "1"})
+
+    # Fleet state of experiment.py -> fleet_relay.py: target speed, caps, MPC on/off and config
+    if fleet_topic:
+        relay_cars = [f"{names[0]}:self"] if not is_sim else names
+        bl.node("my_examples", "fleet_relay.py", name="fleet_relay",
+                params={"fleet_topic": fleet_topic, "cars": relay_cars})
+        print(f"fleet state on {fleet_topic} ("
+              + ("experiment.py runs here" if fleet_host else "from another machine")
+              + f"), applied to {', '.join(names)}")
 
     # Start signal from the other machines: go_all.py there -> FleetMQ -> go_relay.py -> /go here
     go_topic = str(go_topic).strip()
