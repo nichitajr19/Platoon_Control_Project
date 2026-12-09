@@ -8,7 +8,8 @@ machines; fleet_relay.py on every machine (the host too) turns the changes into 
    "event": "brake_b", "event_seq": 3,
    "v_ref": 1.2,                                   IDM target speed of every car (and MPC v_ref)
    "caps": {"yuhao_b": 0.0},                       active set_speed caps [m/s]
-   "mpc": {"enabled": true, "ss_mode": "pf", "ss_gamma": -1.0, "controlled": []}}
+   "mpc": {"enabled": true, "ss_mode": "pf", "ss_gamma": -1.0, "controlled": []},
+   "light": "red"}                                 light_a on the ring (ring_light:=true), or null
 
 Sending the whole state, not the single commands, makes the link loss-tolerant: FleetMQ keeps
 only the latest message of a topic and may drop some, and any message received is enough to
@@ -23,20 +24,36 @@ Schedule (YAML or JSON), times in seconds after go:
     - {at: 100, event: mpc_on, mpc: true}
     - {at: 220, event: ss_pf, ss: pf}                            off | pf | paper
     - {at: 300, event: few_cars, controlled: [yuhao_a, svea7]}   'all' or [] = every car
+    - {at: 400, event: red, light: red}                          red | green
     - {at: 660, event: end, stop: true, end: true}               caps every car to 0, stops
 
 Keys of a step: at (required), event, mpc, v_ref, ss, ss_gamma, controlled, cap, for, stop,
-end. A key that is absent keeps its previous value.
+end, light. A key that is absent keeps its previous value.
+
+Car names may be written '@k': the k-th car of `cars` (0 = first), so one schedule fits
+any layout: cars in ring order, given with experiment.py --cars.
 """
 import json
 import time
 import uuid
 
-__all__ = ['STEP_KEYS', 'parse_schedule', 'state_at', 'make_state', 'FleetApplier']
+__all__ = ['STEP_KEYS', 'LIGHTS', 'car_name', 'parse_schedule', 'state_at', 'make_state', 'FleetApplier']
 
 STEP_KEYS = {'at', 'event', 'mpc', 'v_ref', 'ss', 'ss_gamma', 'controlled', 'cap', 'for',
-             'stop', 'end'}
+             'stop', 'end', 'light'}
 SS_MODES = ('off', 'pf', 'paper')
+LIGHTS = ('red', 'green')
+
+
+def car_name(name, cars, k):
+    """'@2' -> cars[2]; any other name unchanged."""
+    name = str(name)
+    if not name.startswith('@'):
+        return name
+    try:
+        return cars[int(name[1:])]
+    except (ValueError, IndexError):
+        raise ValueError(f'step {k}: {name} is not one of the {len(cars)} cars') from None
 
 
 def parse_schedule(doc):
@@ -73,17 +90,21 @@ def parse_schedule(doc):
             patch['ss_gamma'] = float(s['ss_gamma'])
         if 'controlled' in s:
             c = s['controlled']
-            patch['controlled'] = [] if c in ('all', None) else [str(x) for x in c]
+            patch['controlled'] = [] if c in ('all', None) else [car_name(x, cars, k) for x in c]
         if 'cap' in s:
             if not isinstance(s['cap'], dict):
                 raise ValueError(f'step {k}: cap must map car -> speed')
-            patch['cap'] = {str(car): float(v) for car, v in s['cap'].items()}
+            patch['cap'] = {car_name(car, cars, k): float(v) for car, v in s['cap'].items()}
         if s.get('stop'):
             if not cars:
                 raise ValueError(f'step {k}: stop needs the list "cars"')
             patch['cap'] = dict(patch.get('cap', {}), **{c: 0.0 for c in cars})
         if s.get('end'):
             patch['end'] = True
+        if 'light' in s:
+            if str(s['light']) not in LIGHTS:
+                raise ValueError(f'step {k}: light must be one of {LIGHTS}')
+            patch['light'] = str(s['light'])
         out.append((t, k, patch))
         if 'for' in s:
             if 'cap' not in s:
@@ -97,7 +118,7 @@ def parse_schedule(doc):
 def initial_state():
     return {'event': 'start', 'event_seq': 0, 'v_ref': None, 'caps': {},
             'mpc': {'enabled': None, 'ss_mode': None, 'ss_gamma': None, 'controlled': None},
-            'end': False}
+            'light': None, 'end': False}
 
 
 def apply_patch(state, patch):
@@ -114,6 +135,8 @@ def apply_patch(state, patch):
         s['caps'].pop(car, None)
     if patch.get('end'):
         s['end'] = True
+    if 'light' in patch:
+        s['light'] = patch['light']
     return s
 
 
@@ -140,6 +163,7 @@ class FleetApplier:
     local: {car V2V name: its ROS namespace} of this machine ('self' for a real SVEA).
     Actions: ('v_ref', v) ('cap', ns, v, car) [v < 0 = no cap] ('mpc_enable', bool)
              ('mpc_config', {v_ref?, ss_mode?, ss_gamma?, controlled?}) ('event', name)
+             ('light', 'red' | 'green')
     """
 
     def __init__(self, local, max_age=10.0):
@@ -164,7 +188,7 @@ class FleetApplier:
         if seq <= self.seq:
             return []
         self.seq = seq
-        last = self.last or {'v_ref': None, 'caps': {}, 'event_seq': -1,
+        last = self.last or {'v_ref': None, 'caps': {}, 'event_seq': -1, 'light': None,
                              'mpc': {'enabled': None, 'ss_mode': None, 'ss_gamma': None,
                                      'controlled': None}}
         acts = []
@@ -186,7 +210,10 @@ class FleetApplier:
             cfg['v_ref'] = float(d['v_ref'])
         if cfg:
             acts.append(('mpc_config', cfg))
+        if d.get('light') in LIGHTS and d['light'] != last['light']:
+            acts.append(('light', d['light']))
         self.last = {'v_ref': d.get('v_ref'), 'caps': caps, 'event_seq': d.get('event_seq', 0),
+                     'light': d.get('light'),
                      'mpc': {k: mpc.get(k) for k in ('enabled', 'ss_mode', 'ss_gamma',
                                                      'controlled')}}
         return acts

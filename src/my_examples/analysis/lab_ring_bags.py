@@ -78,17 +78,113 @@ def style(ax):
     ax.set_axisbelow(True)
 
 
+def light_throughput(a, y, t0, g, v, ang, on, names, plt):
+    """Queue discharge at every green of light_a on the ring (fleet_relay /light_a/state).
+
+    Per green: cars waiting at the start (stopped within 6 m before the line), cars over the
+    line during the green, time of the k-th crossing after green, start-up delay of each
+    waiting car (green -> it moves, v > 0.1 m/s), IDM or MPC (share of the green with MPC on).
+    """
+    msgs = [(t - t0, str(st)) for t, st in y.get('/light_a/state', [])]
+    if not msgs:
+        print('no /light_a/state in the host bag: no light analysis')
+        return
+    th = math.radians(a.light_angle)
+    R = float(a.ring.split(',')[2])
+    greens, prev = [], None                  # [start, end] of every green after a red
+    for t, st in msgs:
+        red = st in ('Rd', 'YG')
+        if prev is True and not red:
+            greens.append([t, None])
+        if prev is False and red and greens and greens[-1][1] is None:
+            greens[-1][1] = t
+        prev = red
+    greens = [(t1, g[-1] if t2 is None else t2) for t1, t2 in greens]
+    un = np.unwrap(ang, axis=1)                              # ccw: increasing
+    # distance along the ring from each car to the line, front bumper (> 0 = before it)
+    to_line = (((th - ang) % (2 * math.pi)) * R) - a.car_len / 2
+    rows = []
+    for tg, tr in greens:
+        if tg < g[0] or tg > g[-1] - 2:
+            continue
+        k0 = int(np.searchsorted(g, tg))
+        waiting = [i for i in range(len(names)) if v[i, k0] < 0.05 and 0 < to_line[i, k0] < 6.0]
+        cross = []
+        for i in range(len(names)):
+            m = (g >= tg) & (g < tr)
+            if not m.any():
+                continue
+            target = th + 2 * math.pi * np.ceil((un[i, k0] - th) / (2 * math.pi) - 1e-9)
+            hit = np.flatnonzero(m & (un[i] >= target))
+            if hit.size:
+                cross.append(g[hit[0]] - tg)
+        cross.sort()
+        starts = []
+        for i in sorted(waiting, key=lambda i: to_line[i, k0]):
+            mv = np.flatnonzero((g >= tg) & (v[i] > 0.1))
+            starts.append(g[mv[0]] - tg if mv.size else float('nan'))
+        mpc = 100 * on[(g >= tg) & (g < tr)].mean()
+        rows.append(dict(t=tg, green=tr - tg, mode='MPC' if mpc > 50 else 'IDM', mpc=mpc,
+                         queue=len(waiting), passed=len(cross), cross=cross, starts=starts))
+    if not rows:
+        print('no complete green in the bag')
+        return
+    with open(os.path.join(a.out, 'lights.csv'), 'w') as f:
+        f.write('t_green_s,green_s,mode,mpc_on_pct,queue,passed,first_cross_s,'
+                'queue_cleared_s,mean_headway_s,startup_delay_last_s\n')
+        print(f'\n{"green at":>9}{"mode":>6}{"green":>7}{"queue":>7}{"passed":>8}'
+              f'{"1st":>7}{"queue out":>11}{"headway":>9}{"start last":>12}')
+        for r in rows:
+            c = r['cross']
+            nq = r['queue']
+            cleared = c[nq - 1] if nq and len(c) >= nq else float('nan')
+            hw = float(np.mean(np.diff(c))) if len(c) > 1 else float('nan')
+            last = r['starts'][-1] if r['starts'] else float('nan')
+            first = c[0] if c else float('nan')
+            f.write(f'{r["t"]:.1f},{r["green"]:.1f},{r["mode"]},{r["mpc"]:.0f},{nq},{r["passed"]},'
+                    f'{first:.2f},{cleared:.2f},{hw:.2f},{last:.2f}\n')
+            print(f'{r["t"]:9.1f}{r["mode"]:>6}{r["green"]:6.1f}s{nq:7d}{r["passed"]:8d}'
+                  f'{first:6.1f}s{cleared:10.1f}s{hw:8.2f}s{last:11.1f}s')
+    print('passed = cars over the line during the green; queue out = time until the cars '
+          'waiting at green are all over the line; start last = start-up delay of the last '
+          'waiting car')
+    fig, axs = plt.subplots(1, 2, figsize=(11, 3.9))
+    for r in rows:
+        col = BLUE if r['mode'] == 'MPC' else ORANGE
+        axs[0].plot(range(1, len(r['cross']) + 1), r['cross'], color=col, marker='o', ms=4, lw=1.2)
+        axs[1].plot(range(1, len(r['starts']) + 1), r['starts'], color=col, marker='o', ms=4, lw=1.2)
+    for ax, t_, yl in ((axs[0], 'Crossing the line after green', 'time after green [s]'),
+                       (axs[1], 'Start-up of the waiting cars', 'start after green [s]')):
+        ax.set_title(t_)
+        ax.set_ylabel(yl)
+        style(ax)
+    axs[0].set_xlabel('k-th car over the line')
+    axs[1].set_xlabel('position in the queue (1 = first)')
+    from matplotlib.lines import Line2D
+    axs[0].legend([Line2D([], [], color=ORANGE, marker='o'), Line2D([], [], color=BLUE, marker='o')],
+                  ['IDM', 'MPC'], frameon=False, loc='upper left')
+    fig.tight_layout()
+    fig.savefig(os.path.join(a.out, 'light_discharge.png'))
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--host-bag', required=True)
     ap.add_argument('--car-bag', default='')
     ap.add_argument('--vehicles', required=True, help='all the cars in ring order (as mpc_vehicles)')
-    ap.add_argument('--real', default='', help='V2V name of the real car, drawn in colour')
+    ap.add_argument('--real', default='', help='V2V names of the real cars, comma separated, '
+                    'drawn in colour (the first one: clock and tracking figures)')
+    ap.add_argument('--light-angle', type=float, default=None,
+                    help='[deg] light_a on the ring (launch ring_light_angle): throughput of '
+                    'every green from /light_a/state -> lights.csv, light_discharge.png')
     ap.add_argument('--ring', default='1.2,3.0,2.5', help='cx,cy,radius')
     ap.add_argument('--car-len', type=float, default=0.586)
     ap.add_argument('--out', default='.')
     ap.add_argument('--settle', type=float, default=8.0, help='[s] skipped after each switch in the stats')
     a = ap.parse_args()
+    reals = [r.strip() for r in a.real.split(',') if r.strip() and r.strip() != '-']
+    a.real = reals[0] if reals else ''
 
     import matplotlib
     matplotlib.use('Agg')
@@ -215,11 +311,12 @@ def main():
     ax = axs[0]
     shade(ax, label=True)
     for i, k in enumerate(names):
-        if k != a.real:
+        if k not in reals:
             ax.plot(g, v[i], color=GRAY, lw=0.8, alpha=0.7)
-    if a.real in names:
-        ax.plot(g, v[names.index(a.real)], color=BLUE, lw=1.6)
-        ax.text(g[-1] + 2, v[names.index(a.real), -1], a.real, color=TEXT, fontsize=9, va='center')
+    for r in reals:
+        if r in names:
+            ax.plot(g, v[names.index(r)], color=BLUE, lw=1.4)
+            ax.text(g[-1] + 2, v[names.index(r), -1], r, color=TEXT, fontsize=9, va='center')
     ax.text(g[-1] + 2, np.median(v[:, -1]) - 0.15, 'simulated', color=TEXT2, fontsize=9, va='center')
     ax.set_ylabel('speed [m/s]')
     ax.set_title('Speeds of all the cars', pad=18)
@@ -362,6 +459,8 @@ def main():
         fig.tight_layout()
         fig.savefig(os.path.join(a.out, 'solve_time.png'))
         plt.close(fig)
+    if a.light_angle is not None:
+        light_throughput(a, y, t0, g, v, ang, on, names, plt)
     print('figures in', os.path.abspath(a.out))
 
 

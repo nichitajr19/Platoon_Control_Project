@@ -28,7 +28,7 @@ from std_msgs.msg import Empty, String
 from my_examples.fleet_cmd import make_state, new_run_id, parse_schedule, state_at
 from my_examples.go_signal import make_go
 
-TIMEOUT = 15.0  # [s] maximum wait for the local /go listeners
+TIMEOUT = 60.0  # [s] maximum wait for the local /go listeners
 
 
 def load(path):
@@ -107,8 +107,10 @@ def main():
     try:
         while rclpy.ok():
             t = time.monotonic() - t0
-            if go_json is not None and t < 2.0:
-                go_json.publish(String(data=go))
+            if t < 2.0:                      # repeated: a listener matched late still gets it
+                go_pub.publish(Empty())
+                if go_json is not None:
+                    go_json.publish(String(data=go))
             st = state_at(steps, t)
             fleet_pub.publish(String(data=make_state(st, run, seq, t)))
             seq += 1

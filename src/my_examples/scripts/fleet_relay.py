@@ -7,11 +7,15 @@
        /mpc/enable            std_msgs/Bool     MPC on / off (the MPC node, if it runs here)
        /mpc/config            std_msgs/String   {"v_ref", "ss_mode", "ss_gamma", "controlled"}
        /scenario/event        std_msgs/String   name of the current phase (for the bags)
+       /light_a/state         std_msgs/String   'Rd' / 'Gr' at 2 Hz, only with drive_light (the
+                                                light on the ring, floor2 ring_light:=true)
 
 Parameters:
   fleet_topic  the host's fleet JSON topic, e.g. /yuhao/fleet_json
   cars         ['name:ns', ...] the cars of this machine (real SVEA: svea7:self)
   max_age      [s] older states are ignored (FleetMQ delivers the last message again)
+  drive_light  true: this relay is the light_a of this machine. Green until the schedule
+               sets it (the followers start with red), published only after the first state.
 
 Only what changed is published (my_examples/fleet_cmd.py, FleetApplier); a new run sets
 everything again.
@@ -42,11 +46,24 @@ class FleetRelay(Node):
         self.cap_pubs = {ns: self.create_publisher(Float32, f'/{ns}/set_speed', 10)
                          for ns in local.values()}
         self.create_subscription(String, topic, self.on_state, 10)
+        self.light = None                    # 'Rd' / 'Gr' once a state arrived (drive_light)
+        if self.declare_parameter('drive_light', False).value:
+            self.light_pub = self.create_publisher(String, '/light_a/state', 10)
+            self.create_timer(0.5, self.publish_light)
+        else:
+            self.light_pub = None
         self.get_logger().info(f'fleet state from {topic}; local cars '
                                + ', '.join(f'{c} (/{ns})' for c, ns in local.items()))
 
+    def publish_light(self):
+        if self.light_pub is not None and self.light is not None:
+            self.light_pub.publish(String(data=self.light))
+
     def on_state(self, msg):
-        for act in self.app.update(msg.data):
+        acts = self.app.update(msg.data)
+        if acts and self.light is None:
+            self.light = 'Gr'                # a run started: green unless the schedule says red
+        for act in acts:
             kind = act[0]
             if kind == 'event':
                 self.event_pub.publish(String(data=act[1]))
@@ -65,6 +82,12 @@ class FleetRelay(Node):
             elif kind == 'mpc_config':
                 self.cfg_pub.publish(String(data=json.dumps(act[1])))
                 self.get_logger().info(f'MPC config {act[1]}')
+            elif kind == 'light':
+                self.light = 'Rd' if act[1] == 'red' else 'Gr'
+                self.get_logger().info(f'light_a {act[1]}'
+                                       + ('' if self.light_pub is not None else ' (not driven here)'))
+        if acts:
+            self.publish_light()
 
 
 def main(args=None):

@@ -3,31 +3,33 @@
 # Times in seconds after go; see my_examples/fleet_cmd.py for the keys.
 #   ros2 run my_examples experiment.py ring_big --fleet-topic /yuhao/fleet_json \
 #       --go-topic /yuhao/go_json --n 8 [--cars yuhao_a,...,svea7]
+# Cars are '@k' = the k-th car of `cars` in ring order (slot k): --cars gives the layout.
+# @1 (the brakes) must be a simulated car: the real cars take the last slots.
 # With 9 cars (mean gap 1.16 m) and s0 0.5, T 1.0 both IDM and MPC settle near 0.66 m/s
 # whatever the target above it: v_ref 1.2 is "as fast as the spacing allows". The IDM is
 # string unstable there (ghost jam), so the brakes at 1.2 start a jam.
-# The disturbance car (yuhao_b) is never MPC-controlled while capped: it becomes the MPC
+# The disturbance car (@1) is never MPC-controlled while capped: it becomes the MPC
 # reference car.
 cars: [yuhao_a, yuhao_b, yuhao_c, yuhao_d, yuhao_e, yuhao_f, yuhao_g, yuhao_h, svea7]
 steps:
   # --- IDM baseline
   - {at: 0,   event: idm_cruise, mpc: false, v_ref: 1.2, ss: 'off', controlled: all}
-  - {at: 60,  event: idm_brake, cap: {yuhao_b: 0.0}, for: 3}
+  - {at: 60,  event: idm_brake, cap: {'@1': 0.0}, for: 3}
   # --- MPC takes over the jam, then the same brake under MPC
   - {at: 120, event: mpc_on, mpc: true}
-  - {at: 170, event: mpc_brake, cap: {yuhao_b: 0.0}, for: 3}
+  - {at: 170, event: mpc_brake, cap: {'@1': 0.0}, for: 3}
   # --- string stability constraint (predecessor-following)
   - {at: 230, event: mpc_ss_pf, ss: pf}
-  - {at: 260, event: mpc_ss_pf_brake, cap: {yuhao_b: 0.0}, for: 3}
+  - {at: 260, event: mpc_ss_pf_brake, cap: {'@1': 0.0}, for: 3}
   # --- fewer controlled cars (the others drive with the IDM), no ss constraint
-  - {at: 320, event: mpc_few, ss: 'off', controlled: [yuhao_a, yuhao_d, yuhao_g, svea7]}
-  - {at: 350, event: mpc_few_brake, cap: {yuhao_b: 0.0}, for: 3}
+  - {at: 320, event: mpc_few, ss: 'off', controlled: ['@0', '@3', '@6', '@8']}
+  - {at: 350, event: mpc_few_brake, cap: {'@1': 0.0}, for: 3}
   # --- speed steps, MPC then IDM (below the spacing limit)
   - {at: 410, event: mpc_step_04, controlled: all, v_ref: 0.4}
   - {at: 450, event: mpc_step_06, v_ref: 0.6}
   - {at: 490, event: idm_step_04, mpc: false, v_ref: 0.4}
   - {at: 530, event: idm_step_06, v_ref: 0.6}
   # --- jam again with the IDM, the MPC dissolves it
-  - {at: 570, event: idm_jam, v_ref: 1.2, cap: {yuhao_b: 0.0}, for: 3}
+  - {at: 570, event: idm_jam, v_ref: 1.2, cap: {'@1': 0.0}, for: 3}
   - {at: 630, event: mpc_rescue, mpc: true}
   - {at: 690, event: end, mpc: false, stop: true, end: true}

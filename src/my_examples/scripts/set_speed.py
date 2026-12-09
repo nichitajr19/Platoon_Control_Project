@@ -22,7 +22,7 @@ import time
 import rclpy
 from std_msgs.msg import Float32
 
-TIMEOUT = 5.0   # [s] maximum wait for the follower of the car
+TIMEOUT = 15.0  # [s] maximum wait for the follower of the car (discovery: many nodes)
 
 
 def main():

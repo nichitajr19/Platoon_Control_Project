@@ -1,0 +1,48 @@
+# The long lab test: everything of ring_big.yaml, then the traffic light on the ring.
+# Ring r 2.5, 9 cars, launched on EVERY machine with same_spacing:=true ring_light:=true
+# fleet_topic:=/<host>/fleet_json (the light is set by this schedule on every machine).
+#   ros2 run my_examples experiment.py ring_full --fleet-topic /yuhao/fleet_json \
+#       --go-topic /yuhao/go_json --n <cars on the host> --cars <all 9 in ring order>
+# Cars are '@k' = the k-th car of `cars` (slot k); @1 brakes, so it must be simulated.
+# About 15.5 min. Light block: 3 red/green cycles with the IDM, then 3 with the MPC; at red
+# the car that stops for the light is not MPC-controlled (it publishes a speed cap), the
+# others are; at green the MPC (or the IDM) starts the queue. lab_ring_bags.py --light-angle
+# gives the throughput of each green.
+cars: [yuhao_a, yuhao_b, yuhao_c, yuhao_d, yuhao_e, yuhao_f, yuhao_g, yuhao_h, svea7]
+steps:
+  # --- IDM baseline
+  - {at: 0,   event: idm_cruise, mpc: false, v_ref: 1.2, ss: 'off', controlled: all, light: green}
+  - {at: 60,  event: idm_brake, cap: {'@1': 0.0}, for: 3}
+  # --- MPC takes over the jam, then the same brake under MPC
+  - {at: 120, event: mpc_on, mpc: true}
+  - {at: 170, event: mpc_brake, cap: {'@1': 0.0}, for: 3}
+  # --- string stability constraint (predecessor-following)
+  - {at: 230, event: mpc_ss_pf, ss: pf}
+  - {at: 260, event: mpc_ss_pf_brake, cap: {'@1': 0.0}, for: 3}
+  # --- fewer controlled cars (the others drive with the IDM), no ss constraint
+  - {at: 320, event: mpc_few, ss: 'off', controlled: ['@0', '@3', '@6', '@8']}
+  - {at: 350, event: mpc_few_brake, cap: {'@1': 0.0}, for: 3}
+  # --- speed steps, MPC then IDM (below the spacing limit)
+  - {at: 410, event: mpc_step_04, controlled: all, v_ref: 0.4}
+  - {at: 450, event: mpc_step_06, v_ref: 0.6}
+  - {at: 490, event: idm_step_04, mpc: false, v_ref: 0.4}
+  - {at: 530, event: idm_step_06, v_ref: 0.6}
+  # --- jam again with the IDM, the MPC dissolves it
+  - {at: 570, event: idm_jam, v_ref: 1.2, cap: {'@1': 0.0}, for: 3}
+  - {at: 630, event: mpc_rescue, mpc: true}
+  # --- light_a on the ring (launch ring_light:=true): queue at red, throughput at green.
+  #     Red 25 s (about one lap: every car reaches the queue), green 10 s.
+  - {at: 690, event: idm_red_1, mpc: false, light: red}
+  - {at: 715, event: idm_green_1, light: green}
+  - {at: 725, event: idm_red_2, light: red}
+  - {at: 750, event: idm_green_2, light: green}
+  - {at: 760, event: idm_red_3, light: red}
+  - {at: 785, event: idm_green_3, light: green}
+  - {at: 795, event: mpc_light_cruise, mpc: true}
+  - {at: 820, event: mpc_red_1, light: red}
+  - {at: 845, event: mpc_green_1, light: green}
+  - {at: 855, event: mpc_red_2, light: red}
+  - {at: 880, event: mpc_green_2, light: green}
+  - {at: 890, event: mpc_red_3, light: red}
+  - {at: 915, event: mpc_green_3, light: green}
+  - {at: 925, event: end, mpc: false, stop: true, end: true}

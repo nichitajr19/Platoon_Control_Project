@@ -282,6 +282,11 @@ def main(
     start_at_light: bool = False,     # queue all cars upstream of light_a
     light_stand_off: float = 0.60,    # front car center distance before light_a [m]
     light_count: int = 2,             # number of lights to launch (1 for isolated scenarios)
+    ring_light: bool = False,         # ring: light_a ON the ring at ring_light_angle; its state from
+                                      # experiment.py (fleet_topic, schedule key light) or, without
+                                      # fleet_topic, from a timed light node (light_*_time)
+    ring_light_angle: float = 20.0,   # ring: position of light_a [deg, ccw from +x]; 20 = just
+                                      # ahead of slot 0 with 9 cars
     light_alpha: float = 1.0,         # light phase jitter [s]
     light_red_time: float = 12.0,
     light_yellow_time: float = 2.0,
@@ -383,9 +388,21 @@ def main(
     assert not mpc or (follow and (on_ring or on_straight)), \
         "mpc:=true needs follow:=true and track:=ring or straight"
     ring = [float(ring_center_x), float(ring_center_y), float(ring_radius) if on_ring else 0.0]
-    if on_ring:
+    ring_light = str(ring_light).lower() in ("true", "1", "yes") and on_ring
+    if on_ring and not ring_light:
         # the lights stand on the loop, not on the ring: a red light would stop the cars
         lights = False
+    if ring_light:
+        ang = math.radians(float(ring_light_angle))
+        lights = True
+        active_light_names = LIGHT_NAMES[:1]
+        active_light_pos = [ring[0] + ring[2] * math.cos(ang), ring[1] + ring[2] * math.sin(ang)]
+        if str(fleet_topic).strip():
+            light_nodes = False          # experiment.py sets the light on every machine
+        print(f"ring light: light_a at ({active_light_pos[0]:.2f}, {active_light_pos[1]:.2f}), "
+              f"{float(ring_light_angle):.0f} deg; state "
+              + ("from experiment.py (fleet_topic)" if str(fleet_topic).strip() else
+                 "from a light node here" if light_nodes else "from another machine"))
 
     bl = BetterLaunch()
 
@@ -631,7 +648,7 @@ def main(
         print(f"MPC commands for {', '.join(names)} from the central MPC on {relay_topic}")
 
     # Traffic lights: one node per light, positions from LIGHT_POS (marker only)
-    if lights and not light_nodes:
+    if lights and not light_nodes and not (ring_light and fleet_topic):
         print(f"lights: no light node here, {', '.join(active_light_names)} state from another "
               f"machine (FleetMQ: {', '.join(n + '/state' for n in active_light_names)})")
     if lights and light_nodes:
@@ -674,7 +691,8 @@ def main(
     if fleet_topic:
         relay_cars = [f"{names[0]}:self"] if not is_sim else names
         bl.node("my_examples", "fleet_relay.py", name="fleet_relay",
-                params={"fleet_topic": fleet_topic, "cars": relay_cars})
+                params={"fleet_topic": fleet_topic, "cars": relay_cars,
+                        "drive_light": ring_light})
         print(f"fleet state on {fleet_topic} ("
               + ("experiment.py runs here" if fleet_host else "from another machine")
               + f"), applied to {', '.join(names)}")

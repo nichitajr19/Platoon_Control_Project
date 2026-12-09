@@ -17,6 +17,9 @@ from std_msgs.msg import String, Float32, Float64, Empty, Bool
 from visualization_msgs.msg import Marker
 from rclpy.qos import QoSProfile, DurabilityPolicy
 
+LIGHT_S0 = 0.2      # [m] ring light: front bumper to stop line when stopped
+LIGHT_RANGE = 5.0   # [m] ring light: the red light counts within this distance
+
 
 
 def fillet_path(waypoints, radius, step=0.1):
@@ -280,6 +283,13 @@ class static_path_follower(rx.Node):
 
         # Acquire the position of the traffic light, for now it is pre-defined
         self.traffic_light_pos_a = np.array(self.light_pos[0:2])  # Position of the traffic light
+        # ring road with a light (floor2 ring_light:=true): light_a stands ON the ring, its stop
+        # line at the arc length of light_pos[0:2]; the stop logic follows the path
+        self.ring_light = radius > 0 and bool(self.use_lights)
+        if self.ring_light:
+            self.ring_light_s = self.arc_length(*self.traffic_light_pos_a)
+            self.get_logger().info(f"light_a on the ring at s = {self.ring_light_s:.2f} m "
+                                   f"of {self.path_length:.2f} m")
         self.traffic_light_pos_b = np.array(self.light_pos[2:4])  # Position of the second traffic light
 
         # Initialize traffic light state and time left
@@ -370,8 +380,9 @@ class static_path_follower(rx.Node):
         return self.mpc_cmd if fresh else None
 
     def on_go(self, _msg):
-        self.started = True
-        self.get_logger().info("GO")
+        if not self.started:
+            self.started = True
+            self.get_logger().info("GO")
 
 
     @rx.Subscriber(String, "/light_a/state")
@@ -473,7 +484,9 @@ class static_path_follower(rx.Node):
         self.publish_vehicle_marker(x, y, yaw)
         steering, _ = self.controller.compute_control(state)
 
-        if self.use_lights:
+        if self.ring_light:
+            velocity_light = self.ring_light_velocity(x, y)
+        elif self.use_lights:
             velocity_light = self.velocity_control(self.strategy, x, y, None, None, None)
         else:
             velocity_light = self.target_velocity  # For now, we don't consider the robot in front for traffic light control
@@ -522,7 +535,12 @@ class static_path_follower(rx.Node):
         if self.follow_mode:
             self.gap_pub.publish(Float32(data=float(self.gap)))
         self.vdes_pub.publish(Float32(data=float(velocity)))
-        self.cap_pub.publish(Float32(data=-1.0 if self.speed_override is None else self.speed_override))
+        cap = -1.0 if self.speed_override is None else self.speed_override
+        if self.ring_light and velocity_light < velocity_follow - 1e-3:
+            # the red light, not the car in front, sets the speed: published as a cap, so a
+            # central MPC stops commanding this car (as for set_speed) until the light binds no more
+            cap = velocity_light if cap < 0 else min(cap, velocity_light)
+        self.cap_pub.publish(Float32(data=float(cap)))
         self.err_pub.publish(Float64(data=self.tracking_error(x, y)))
 
 
@@ -598,6 +616,32 @@ class static_path_follower(rx.Node):
             
         return velocity
             
+    def ring_light_velocity(self, x, y):
+        """Speed for light_a on the ring: IDM toward its stop line, the line as a standing car.
+
+        target_velocity when the light is not red, the line is behind or more than
+        LIGHT_RANGE ahead, or the car can no longer stop before it (braking above
+        max_decel, or 1.5 m/s^2 if none): then it drives through. Same a, T, b as the
+        car following; the car stops with its front bumper LIGHT_S0 before the line.
+        """
+        v0 = float(self.target_velocity)
+        if self.traffic_light_state_a != 0:
+            return v0
+        d = (self.ring_light_s - self.arc_length(x, y)) % self.path_length \
+            - 0.5 * float(self.car_length)                       # front bumper -> stop line
+        if d <= 0.0 or d > LIGHT_RANGE:
+            return v0
+        v = self.last_velocity
+        b_stop = float(self.max_decel) if float(self.max_decel) > 0.0 else 1.5
+        if v * v / (2.0 * b_stop) > d:                           # too late to stop: go
+            return v0
+        a, b, T = float(self.idm_accel), float(self.idm_decel), float(self.time_gap)
+        s_star = LIGHT_S0 + v * T + v * v / (2.0 * np.sqrt(a * b))
+        acc = min(a * (1.0 - (v / v0) ** 4) - a * (s_star / max(d, 1e-6)) ** 2, a)
+        if float(self.max_decel) > 0.0:
+            acc = max(acc, -float(self.max_decel))
+        return max(0.0, min(v + acc * self.DELTA_TIME, v0))
+
     def gap_to(self, x, y, x_front, y_front):
         """Bumper-to-bumper distance to the car in front [m]."""
         if self.gap_mode == 'path':

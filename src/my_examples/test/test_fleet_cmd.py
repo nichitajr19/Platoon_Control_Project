@@ -107,3 +107,33 @@ def test_mpc_apply_config():
     m = RingMPC(3, apply_config(cfg, names, {'ss_mode': 'pf', 'v_ref': 0.6})[0])
     res = m.solve(np.array([1.0, 1.0, 1.0]), np.array([0.6, 0.6, 0.6]))
     assert res.ok
+
+
+def test_light_and_car_placeholders():
+    doc = {'cars': ['a', 'b', 'svea7'],
+           'steps': [{'at': 0, 'event': 'go', 'light': 'green', 'controlled': ['@0', '@2']},
+                     {'at': 10, 'event': 'red', 'light': 'red', 'cap': {'@1': 0.0}, 'for': 2}]}
+    cars, steps = parse_schedule(doc)
+    assert state_at(steps, 0)['mpc']['controlled'] == ['a', 'svea7']
+    assert state_at(steps, 11)['caps'] == {'b': 0.0} and state_at(steps, 11)['light'] == 'red'
+    app = FleetApplier({'b': 'b'})
+    m = msgs(steps, [0, 1, 10])
+    acts = [app.update(x, t_rx=1000.0 + t) for x, t in zip(m, [0, 1, 10])]
+    assert ('light', 'green') in acts[0] and acts[1] == [] and ('light', 'red') in acts[2]
+    for bad in ({'cars': ['a'], 'steps': [{'at': 0, 'cap': {'@3': 0.0}}]},
+                {'cars': ['a'], 'steps': [{'at': 0, 'light': 'yellow'}]}):
+        with pytest.raises(ValueError):
+            parse_schedule(bad)
+
+
+def test_shipped_schedules():
+    yaml = pytest.importorskip('yaml')
+    import glob
+    import os
+    here = os.path.join(os.path.dirname(__file__), '..', 'experiments')
+    files = glob.glob(os.path.join(here, '*.yaml'))
+    assert files
+    for f in files:
+        with open(f) as fh:
+            cars, steps = parse_schedule(yaml.safe_load(fh))
+        assert steps[-1][1].get('end') and len(cars) == 9

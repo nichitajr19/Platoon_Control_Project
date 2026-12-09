@@ -9,6 +9,9 @@
 # T_DIST s after the start, keeps recording for a while, then stops everything.
 # Bag: src/my_examples/analysis/bags/<name>.  Plot: python3 ring_waves.py bags/<name>
 # Uses ROS_DOMAIN_ID 77 (nothing else must run on it).
+# N_GO_EXTRA=1: one more listener on /go (the ring MPC node with mpc:=true).
+# T_MPC_ON=<s>: /mpc/enable true that many seconds after /go (launch with mpc:=true
+# mpc_enabled:=false): the MPC takes over inside the jam.
 N=${1:-7}; CAR=${2:-svea_c}; SPD=${3:-0.2}; DUR=${4:-3}; NAME=${5:-ring_${N}_${CAR}_$(date +%H%M%S)}
 shift 5 2>/dev/null; EXTRA="$*"
 T_DIST=${T_DIST:-30}      # [s] after /go: disturbance
@@ -41,7 +44,11 @@ sleep 2
 # disturbance node started now (DDS discovery burst at the start, not during the test)
 ros2 run my_examples set_speed.py $CAR $SPD $DUR $((T_DIST + 3)) > "$LOG/set_speed.log" 2>&1 &
 sleep 3
-ros2 run my_examples go.py $N
+ros2 run my_examples go.py $(( N + ${N_GO_EXTRA:-0} ))
+if [ -n "$T_MPC_ON" ]; then
+    (sleep "$T_MPC_ON"; echo "MPC on"; ros2 topic pub -t 5 -r 2 /mpc/enable std_msgs/msg/Bool "{data: true}" \
+        > "$LOG/mpc_enable.log" 2>&1) &
+fi
 echo "disturbance in $T_DIST s: $CAR at $SPD m/s for $DUR s"
 wait $REC
 grep -E "^car following" "$LOG/launch.log"

@@ -1,0 +1,19 @@
+# Only the traffic light on the ring (launch ring_light:=true, fleet_topic:=...): 3 red/green
+# cycles with the IDM, then 3 with the MPC. About 5 min. See ring_full.yaml.
+cars: [yuhao_a, yuhao_b, yuhao_c, yuhao_d, yuhao_e, yuhao_f, yuhao_g, yuhao_h, svea7]
+steps:
+  - {at: 0,   event: idm_cruise, mpc: false, v_ref: 1.2, ss: 'off', controlled: all, light: green}
+  - {at: 30, event: idm_red_1, mpc: false, light: red}
+  - {at: 55, event: idm_green_1, light: green}
+  - {at: 65, event: idm_red_2, light: red}
+  - {at: 90, event: idm_green_2, light: green}
+  - {at: 100, event: idm_red_3, light: red}
+  - {at: 125, event: idm_green_3, light: green}
+  - {at: 135, event: mpc_light_cruise, mpc: true}
+  - {at: 160, event: mpc_red_1, light: red}
+  - {at: 185, event: mpc_green_1, light: green}
+  - {at: 195, event: mpc_red_2, light: red}
+  - {at: 220, event: mpc_green_2, light: green}
+  - {at: 230, event: mpc_red_3, light: red}
+  - {at: 255, event: mpc_green_3, light: green}
+  - {at: 265, event: end, mpc: false, stop: true, end: true}
