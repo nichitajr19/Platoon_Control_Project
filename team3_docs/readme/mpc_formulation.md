@@ -84,7 +84,7 @@ J ={}&
 \sum_{j=1}^{H} w_j\sum_{i=1}^{N}
 \Big[
 q_v(v_i[j]-v_{\mathrm{ref}})^2 + q_g(g_i[j]-\bar g)^2 + q_{dv}(v_i[j]-v_{i-1}[j])^2
-\Big]\\
+\Big]+\\
 &+r_{du}\sum_{j,i}(u_i[j]-u_i[j-1])^2 + \sum(\rho_1\varepsilon+\rho_2\varepsilon^2)
 \end{aligned}
 }
