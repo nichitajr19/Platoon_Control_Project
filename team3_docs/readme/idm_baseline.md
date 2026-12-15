@@ -27,8 +27,8 @@ $$
 ## Interpreting the IDM equation
 
 - The free-road term $1-(v_i/v_0)^4$ drives the vehicle towards its desired speed.
-- The interaction term $(g_i^*/g_i)^2$ reduces acceleration when the actual gap is smaller than the desired gap.
-- The desired gap $g_i^*$ increases with speed through $v_iT$, and with closing speed through the relative-speed term.
+- The interaction term $(g_i^{\ast}/g_i)^2$ reduces acceleration when the actual gap is smaller than the desired gap.
+- The desired gap $g_i^{\ast}$ increases with speed through $v_iT$, and with closing speed through the relative-speed term.
 
 ## Ghost-jam experiment
 
