@@ -1,0 +1,104 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1400 790' width='1400' height='790'><defs>
+  <marker id='arr' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#9a998f'/></marker>
+  <marker id='arro' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#eb6834'/></marker>
+  <marker id='arrb' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#2a78d6'/></marker>
+</defs><rect width='1400' height='790' fill='#ffffff'/>
+<text x='30' y='40' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='24' font-weight='700' fill='#0b0b0b' text-anchor='start'>The lab test (KTH, 2026-12-09)</text>
+<text x='30' y='62' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='13.5' font-weight='400' fill='#52514e' text-anchor='start'>8 cars on one ring: 4 simulated on the host PC and 4 real SVEAs. They share the same ring coordinates, so every car follows the one ahead, simulated or real.</text>
+<circle cx='330' cy='420' r='256' fill='#e7e6e0'/>
+<circle cx='330' cy='420' r='204' fill='#ffffff'/>
+<circle cx='330' cy='420' r='230' fill='none' stroke='#ffffff' stroke-width='2' stroke-dasharray='10 10'/>
+<text x='330' y='390' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15' font-weight='700' fill='#0b0b0b' text-anchor='middle'>ring, radius 2.5 m</text>
+<text x='330' y='412' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='13' font-weight='400' fill='#52514e' text-anchor='middle'>length 15.7 m</text>
+<text x='330' y='442' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='13' font-weight='400' fill='#52514e' text-anchor='middle'>driving counter-clockwise</text>
+<path d='M376,472 A60,60 0 0 1 284,472' fill='none' stroke='#898781' stroke-width='2' marker-end='url(#arr)'/>
+<line x1='521.7' y1='350.2' x2='570.6' y2='332.4' stroke='#d93b2b' stroke-width='5'/>
+<circle cx='595.0' cy='323.6' r='13' fill='#d93b2b' stroke='#ffffff' stroke-width='2'/>
+<text x='585.0' y='301.6' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='13' font-weight='600' fill='#52514e' text-anchor='middle'>traffic light (virtual)</text>
+<g transform='translate(290.1,193.5) rotate(-190.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#9fb8d9' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='282.1' y='153.2' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='600' fill='#52514e' text-anchor='middle'>yuhao_a</text>
+<g transform='translate(461.9,231.6) rotate(-145.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#9fb8d9' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='488.3' y='198.9' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='600' fill='#52514e' text-anchor='middle'>yuhao_b</text>
+<g transform='translate(556.5,380.1) rotate(-100.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#9fb8d9' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='601.8' y='377.1' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='600' fill='#52514e' text-anchor='middle'>yuhao_c</text>
+<g transform='translate(518.4,551.9) rotate(-55.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#9fb8d9' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='556.1' y='583.3' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='600' fill='#52514e' text-anchor='middle'>yuhao_d</text>
+<g transform='translate(369.9,646.5) rotate(-10.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#1b3f73' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='377.9' y='696.8' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='700' fill='#1b3f73' text-anchor='middle'>svea7</text>
+<g transform='translate(198.1,608.4) rotate(35.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#1b3f73' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='171.7' y='651.1' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='700' fill='#1b3f73' text-anchor='middle'>svea1</text>
+<g transform='translate(103.5,459.9) rotate(80.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#1b3f73' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='58.2' y='472.9' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='700' fill='#1b3f73' text-anchor='middle'>svea2</text>
+<g transform='translate(141.6,288.1) rotate(125.0)'><rect x='-21' y='-12' width='42' height='24' rx='5' fill='#1b3f73' stroke='#ffffff' stroke-width='2'/><rect x='-21' y='-12' width='9' height='24' rx='3' fill='#ffffff' opacity='0.35'/></g>
+<text x='103.9' y='266.7' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='700' fill='#1b3f73' text-anchor='middle'>svea4</text>
+<rect x='60' y='706' width='30' height='16' rx='4' fill='#1b3f73'/>
+<text x='98' y='719' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='13' font-weight='600' fill='#52514e' text-anchor='start'>real SVEA</text>
+<rect x='200' y='706' width='30' height='16' rx='4' fill='#9fb8d9'/>
+<text x='238' y='719' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='13' font-weight='600' fill='#52514e' text-anchor='start'>simulated on the host PC</text>
+<rect x='720' y='100' width='640' height='250' rx='14' fill='#f6f6f3' stroke='#d9d8d0' stroke-width='1.5'/>
+<text x='740' y='132' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='19' font-weight='700' fill='#0b0b0b' text-anchor='start'>Host PC (Yuhao)</text>
+<rect x='740' y='152' width='290' height='52' rx='8' fill='#ffffff' stroke='#d9d8d0' stroke-width='1.6'/>
+<text x='752' y='174' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#0b0b0b'>sim_svea x 4</text>
+<text x='752' y='193' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>yuhao_a..d, identified actuation</text>
+<rect x='1050' y='152' width='290' height='52' rx='8' fill='#e8f1fc' stroke='#2a78d6' stroke-width='1.6'/>
+<text x='1062' y='174' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#2a78d6'>ring_mpc_node</text>
+<text x='1062' y='193' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>central MPC for all 8 cars, 10 Hz</text>
+<rect x='740' y='220' width='290' height='52' rx='8' fill='#ffffff' stroke='#d9d8d0' stroke-width='1.6'/>
+<text x='752' y='242' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#0b0b0b'>experiment.py</text>
+<text x='752' y='261' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>schedule: IDM/MPC phases, brakes, light</text>
+<rect x='1050' y='220' width='290' height='52' rx='8' fill='#fdeee6' stroke='#eb6834' stroke-width='1.6'/>
+<text x='1062' y='242' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#eb6834'>v2v_batcher + bridge</text>
+<text x='1062' y='261' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>states out, plans out, states in</text>
+<text x='740' y='314' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12' font-weight='400' fill='#52514e' text-anchor='start'>records the host bag: every V2V state, /mpc/*, /scenario/event, /light_a/state</text>
+<text x='740' y='332' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12' font-weight='400' fill='#52514e' text-anchor='start'>MPC: max state age 0.5 s, latency 0.06 s in the model; clock offset of each sender estimated</text>
+<rect x='805.0' y='395.0' width='470' height='70' rx='35.0' fill='#fdeee6' stroke='#eb6834' stroke-width='2'/>
+<text x='1040.0' y='426' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#eb6834' text-anchor='middle'>FleetMQ</text>
+<text x='1040.0' y='447' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='middle'>WebRTC, lab network</text>
+<rect x='720' y='540' width='152' height='150' rx='12' fill='#ffffff' stroke='#1b3f73' stroke-width='2'/>
+<text x='734' y='568' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#1b3f73' text-anchor='start'>svea7</text>
+<text x='734' y='594' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>pure pursuit</text>
+<text x='734' y='613' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>IDM (fallback)</text>
+<text x='734' y='632' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#eb6834'>v2v_gate</text>
+<text x='734' y='651' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>mpc_cmd_relay</text>
+<text x='734' y='670' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>LiDAR localization</text>
+<rect x='882' y='540' width='152' height='150' rx='12' fill='#ffffff' stroke='#1b3f73' stroke-width='2'/>
+<text x='896' y='568' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#1b3f73' text-anchor='start'>svea1</text>
+<text x='896' y='594' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>pure pursuit</text>
+<text x='896' y='613' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>IDM (fallback)</text>
+<text x='896' y='632' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#eb6834'>v2v_gate</text>
+<text x='896' y='651' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>mpc_cmd_relay</text>
+<text x='896' y='670' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>LiDAR localization</text>
+<rect x='1044' y='540' width='152' height='150' rx='12' fill='#ffffff' stroke='#1b3f73' stroke-width='2'/>
+<text x='1058' y='568' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#1b3f73' text-anchor='start'>svea2</text>
+<text x='1058' y='594' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>pure pursuit</text>
+<text x='1058' y='613' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>IDM (fallback)</text>
+<text x='1058' y='632' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#eb6834'>v2v_gate</text>
+<text x='1058' y='651' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>mpc_cmd_relay</text>
+<text x='1058' y='670' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>LiDAR localization</text>
+<rect x='1206' y='540' width='152' height='150' rx='12' fill='#ffffff' stroke='#1b3f73' stroke-width='2'/>
+<text x='1220' y='568' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#1b3f73' text-anchor='start'>svea4</text>
+<text x='1220' y='594' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>pure pursuit</text>
+<text x='1220' y='613' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>IDM (fallback)</text>
+<text x='1220' y='632' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#eb6834'>v2v_gate</text>
+<text x='1220' y='651' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>mpc_cmd_relay</text>
+<text x='1220' y='670' font-family='DejaVu Sans Mono, monospace' font-size='12' fill='#52514e'>LiDAR localization</text>
+<polyline points='950,350 950,395' fill='none' stroke='#eb6834' stroke-width='1.8' marker-end='url(#arro)'/>
+<text x='942' y='382' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='11.5' fill='#eb6834' text-anchor='end'>V2V states in</text>
+<polyline points='1130,395 1130,350' fill='none' stroke='#2a78d6' stroke-width='1.8' marker-end='url(#arrb)'/>
+<text x='1138' y='382' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='11.5' fill='#2a78d6' text-anchor='start'>MPC plans + schedule out</text>
+<polyline points='782,540 782,465' fill='none' stroke='#eb6834' stroke-width='1.8' marker-end='url(#arro)'/>
+<polyline points='810,465 810,540' fill='none' stroke='#2a78d6' stroke-width='1.8' marker-end='url(#arrb)'/>
+<polyline points='944,540 944,465' fill='none' stroke='#eb6834' stroke-width='1.8' marker-end='url(#arro)'/>
+<polyline points='972,465 972,540' fill='none' stroke='#2a78d6' stroke-width='1.8' marker-end='url(#arrb)'/>
+<polyline points='1106,540 1106,465' fill='none' stroke='#eb6834' stroke-width='1.8' marker-end='url(#arro)'/>
+<polyline points='1134,465 1134,540' fill='none' stroke='#2a78d6' stroke-width='1.8' marker-end='url(#arrb)'/>
+<polyline points='1268,540 1268,465' fill='none' stroke='#eb6834' stroke-width='1.8' marker-end='url(#arro)'/>
+<polyline points='1296,465 1296,540' fill='none' stroke='#2a78d6' stroke-width='1.8' marker-end='url(#arrb)'/>
+<text x='720' y='712' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>Plan: the next 10 MPC commands (1 s) of that car; mpc_cmd_relay plays them</text>
+<text x='720' y='729' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>at 20 Hz, and the IDM takes over if they stop arriving.</text>
+<text x='720' y='746' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>Schedule: go, IDM/MPC switch, speed reference, brakes and the light state,</text>
+<text x='720' y='763' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='12.5' font-weight='400' fill='#52514e' text-anchor='start'>applied on every machine at the same time.</text>
+</svg>

@@ -112,6 +112,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--bags', default=os.path.join(here, 'bags'))
     ap.add_argument('--out', default=os.path.join(here, '../../../team3_docs/ring_mpc/vs_idm_ros'))
+    ap.add_argument('--summary-scens', default='',
+                    help='comma-separated scenarios of the extra summary (e.g. idm,mpc,mpc_pf,mpc_3of7,mpc_1of7)')
+    ap.add_argument('--summary-name', default='summary_main.png', help='file of the extra summary')
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -137,6 +140,9 @@ def main():
         fig.savefig(os.path.join(args.out, f'{s}.png'), dpi=150)
         plt.close(fig)
     summary_fig(res, scens, os.path.join(args.out, 'summary.png'))
+    if args.summary_scens:
+        sub = [x for x in args.summary_scens.split(',') if x in scens]
+        summary_fig(res, sub, os.path.join(args.out, args.summary_name))
 
     keys = ['speed', 'flow', 'stopped', 'a2', 'min_gap']
     with open(os.path.join(args.out, 'metrics.csv'), 'w') as f:

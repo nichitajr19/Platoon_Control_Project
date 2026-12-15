@@ -221,7 +221,7 @@ def speeds(runs, out, t_before=10.0, t_after=120.0):
         ax.set_title(title, loc='left', pad=10)
         ax.set_xlabel('time from the slowdown [s]')
     axs[0][0].set_ylabel('speed [m/s]')
-    axs[0][0].legend(loc='lower right', fontsize=10)
+    axs[0][0].legend(loc='lower right', fontsize=10, frameon=True, framealpha=0.95, facecolor=SURF, edgecolor='none')
     fig.tight_layout()
     fig.savefig(out, dpi=160, bbox_inches='tight')
     plt.close(fig)

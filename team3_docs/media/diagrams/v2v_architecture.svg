@@ -1,0 +1,151 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 985' width='1600' height='985'><defs>
+  <marker id='arr' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#9a998f'/></marker>
+  <marker id='arro' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#eb6834'/></marker>
+  <marker id='arrb' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#2a78d6'/></marker>
+</defs><rect width='1600' height='985' fill='#ffffff'/>
+<defs><marker id='arrg' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'><path d='M0,0 L10,5 L0,10 z' fill='#6b7280'/></marker></defs><rect x='20' y='50' width='660' height='910' rx='22' fill='#f4f5f7' stroke='#d5d8de' stroke-width='2'/>
+<text x='44' y='92' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='26' font-weight='700' fill='#14213d' text-anchor='start'>PC 1</text>
+<text x='44' y='116' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='start'>one ROS 2 graph · local DDS</text>
+<ellipse cx='350' cy='275' rx='300' ry='42' fill='#e6effb' stroke='#2a78d6' stroke-width='2.2'/>
+<text x='350' y='271' font-family='DejaVu Sans Mono, monospace' font-size='19' font-weight='700' fill='#2a78d6' text-anchor='middle'>/team3/v2v/state_json</text>
+<text x='350' y='294' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>shared topic of the cars on this PC</text>
+<rect x='480' y='345' width='160' height='58' rx='8' fill='#ffffff' stroke='#eb6834' stroke-width='3'/>
+<text x='560.0' y='371.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_batcher</text>
+<text x='560.0' y='393.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>1 array / 20 ms</text>
+<polyline points='560,306.99399939987995 560,343' fill='none' stroke='#eb6834' stroke-width='3' stroke-linejoin='round' marker-end='url(#arro)'/>
+<polyline points='640,374 705,374 705,224' fill='none' stroke='#eb6834' stroke-width='3' stroke-linejoin='round' marker-end='url(#arro)'/>
+<polyline points='625,205 600,248.7836264675122' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<rect x='40' y='440' width='300' height='455' rx='12' fill='none' stroke='#b9bcc2' stroke-width='1.6' stroke-dasharray='6 5'/>
+<text x='144' y='476' font-family='DejaVu Sans Mono, monospace' font-size='20' font-weight='700' fill='#14213d' text-anchor='start'>/svea_d/</text>
+<text x='144' y='500' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='start'>follows svea_c</text>
+<rect x='85' y='522' width='215' height='262' rx='10' fill='#fbe7dc' stroke='#eb6834' stroke-width='1.6'/>
+<text x='192' y='544' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#eb6834' text-anchor='middle'>v2v_stack</text>
+<rect x='98' y='556' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='193.0' y='582.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_gate</text>
+<text x='193.0' y='604.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>own state → JSON</text>
+<rect x='98' y='634' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='193.0' y='660.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_receiver</text>
+<text x='193.0' y='682.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>keeps its leader</text>
+<rect x='98' y='712' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='193.0' y='738.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>link_monitor</text>
+<text x='193.0' y='760.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>timeout 0.5 s</text>
+<rect x='98' y='825' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='193.0' y='851.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>sim_svea</text>
+<text x='193.0' y='873.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>or a real SVEA</text>
+<polyline points='122,554 122,305.2967690395768' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='68,290.32932657175485 68,663 98,663' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='193.0,692 193.0,710' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='193.0,770 193.0,823' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='201.0' y='808' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='start'>link_ok</text>
+<polyline points='288,854 314,854 314,585 288,585' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='327' y='720' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='middle' transform='rotate(-90 327 720)'>odometry</text>
+<rect x='360' y='440' width='300' height='455' rx='12' fill='none' stroke='#b9bcc2' stroke-width='1.6' stroke-dasharray='6 5'/>
+<text x='464' y='476' font-family='DejaVu Sans Mono, monospace' font-size='20' font-weight='700' fill='#14213d' text-anchor='start'>/svea_e/</text>
+<text x='464' y='500' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='start'>follows svea_d</text>
+<rect x='405' y='522' width='215' height='262' rx='10' fill='#fbe7dc' stroke='#eb6834' stroke-width='1.6'/>
+<text x='512' y='544' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#eb6834' text-anchor='middle'>v2v_stack</text>
+<rect x='418' y='556' width='190' height='58' rx='8' fill='#ffffff' stroke='#eb6834' stroke-width='3'/>
+<text x='513.0' y='582.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_gate</text>
+<text x='513.0' y='604.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>own state → JSON</text>
+<rect x='418' y='634' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='513.0' y='660.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_receiver</text>
+<text x='513.0' y='682.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>keeps its leader</text>
+<rect x='418' y='712' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='513.0' y='738.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>link_monitor</text>
+<text x='513.0' y='760.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>timeout 0.5 s</text>
+<rect x='418' y='825' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='513.0' y='851.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>sim_svea</text>
+<text x='513.0' y='873.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>or a real SVEA</text>
+<polyline points='442,554 442,317.97631298656745' fill='none' stroke='#eb6834' stroke-width='3' stroke-linejoin='round' marker-end='url(#arro)'/>
+<polyline points='388,317.66170423782495 388,663 418,663' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='513.0,692 513.0,710' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='513.0,770 513.0,823' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='521.0' y='808' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='start'>link_ok</text>
+<polyline points='608,854 634,854 634,585 608,585' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='647' y='720' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='middle' transform='rotate(-90 647 720)'>odometry</text>
+<text x='350' y='930' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='middle'>+ svea_a … svea_c</text>
+<rect x='920' y='50' width='660' height='910' rx='22' fill='#f4f5f7' stroke='#d5d8de' stroke-width='2'/>
+<text x='1556' y='92' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='26' font-weight='700' fill='#14213d' text-anchor='end'>PC 2</text>
+<text x='1556' y='116' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='end'>one ROS 2 graph · local DDS</text>
+<ellipse cx='1250' cy='275' rx='300' ry='42' fill='#e6effb' stroke='#2a78d6' stroke-width='2.2'/>
+<text x='1250' y='271' font-family='DejaVu Sans Mono, monospace' font-size='19' font-weight='700' fill='#2a78d6' text-anchor='middle'>/team3/v2v/state_json</text>
+<text x='1250' y='294' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>shared topic of the cars on this PC</text>
+<rect x='960' y='345' width='160' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1040.0' y='371.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_batcher</text>
+<text x='1040.0' y='393.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>1 array / 20 ms</text>
+<polyline points='1040,306.99399939987995 1040,343' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='960,374 895,374 895,224' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='975,205 1000,248.7836264675122' fill='none' stroke='#eb6834' stroke-width='3' stroke-linejoin='round' marker-end='url(#arro)'/>
+<rect x='1260' y='440' width='300' height='455' rx='12' fill='none' stroke='#b9bcc2' stroke-width='1.6' stroke-dasharray='6 5'/>
+<text x='1456' y='476' font-family='DejaVu Sans Mono, monospace' font-size='20' font-weight='700' fill='#14213d' text-anchor='end'>/svea_g/</text>
+<text x='1456' y='500' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='end'>follows svea_f</text>
+<rect x='1300' y='522' width='215' height='262' rx='10' fill='#fbe7dc' stroke='#eb6834' stroke-width='1.6'/>
+<text x='1408' y='544' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#eb6834' text-anchor='middle'>v2v_stack</text>
+<rect x='1312' y='556' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1407.0' y='582.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_gate</text>
+<text x='1407.0' y='604.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>own state → JSON</text>
+<rect x='1312' y='634' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1407.0' y='660.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_receiver</text>
+<text x='1407.0' y='682.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>keeps its leader</text>
+<rect x='1312' y='712' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1407.0' y='738.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>link_monitor</text>
+<text x='1407.0' y='760.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>timeout 0.5 s</text>
+<rect x='1312' y='825' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1407.0' y='851.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>sim_svea</text>
+<text x='1407.0' y='873.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>or a real SVEA</text>
+<polyline points='1478,554 1478,305.2967690395768' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='1532,290.32932657175485 1532,663 1502,663' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='1407.0,692 1407.0,710' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='1407.0,770 1407.0,823' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='1399.0' y='808' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='end'>link_ok</text>
+<polyline points='1312,854 1286,854 1286,585 1312,585' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='1281' y='720' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='middle' transform='rotate(-90 1281 720)'>odometry</text>
+<rect x='940' y='440' width='300' height='455' rx='12' fill='none' stroke='#b9bcc2' stroke-width='1.6' stroke-dasharray='6 5'/>
+<text x='1136' y='476' font-family='DejaVu Sans Mono, monospace' font-size='20' font-weight='700' fill='#14213d' text-anchor='end'>/svea_f/</text>
+<text x='1136' y='500' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='end'>follows svea_e (on PC 1)</text>
+<rect x='980' y='522' width='215' height='262' rx='10' fill='#fbe7dc' stroke='#eb6834' stroke-width='1.6'/>
+<text x='1088' y='544' font-family='DejaVu Sans Mono, monospace' font-size='14' font-weight='700' fill='#eb6834' text-anchor='middle'>v2v_stack</text>
+<rect x='992' y='556' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1087.0' y='582.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_gate</text>
+<text x='1087.0' y='604.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>own state → JSON</text>
+<rect x='992' y='634' width='190' height='58' rx='8' fill='#ffffff' stroke='#eb6834' stroke-width='3'/>
+<text x='1087.0' y='660.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>v2v_receiver</text>
+<text x='1087.0' y='682.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>keeps its leader</text>
+<rect x='992' y='712' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1087.0' y='738.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>link_monitor</text>
+<text x='1087.0' y='760.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>timeout 0.5 s</text>
+<rect x='992' y='825' width='190' height='58' rx='8' fill='#ffffff' stroke='#2b2f36' stroke-width='1.6'/>
+<text x='1087.0' y='851.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>sim_svea</text>
+<text x='1087.0' y='873.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>or a real SVEA</text>
+<polyline points='1158,554 1158,317.97631298656745' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='1212,317.66170423782495 1212,663 1182,663' fill='none' stroke='#eb6834' stroke-width='3' stroke-linejoin='round' marker-end='url(#arro)'/>
+<polyline points='1087.0,692 1087.0,710' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<polyline points='1087.0,770 1087.0,823' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='1079.0' y='808' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='end'>link_ok</text>
+<polyline points='992,854 966,854 966,585 992,585' fill='none' stroke='#6b7280' stroke-width='1.6' stroke-linejoin='round' marker-end='url(#arrg)'/>
+<text x='961' y='720' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#52514e' text-anchor='middle' transform='rotate(-90 961 720)'>odometry</text>
+<text x='1250' y='930' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14.5' font-weight='400' fill='#52514e' text-anchor='middle'>+ svea_h … svea_j</text>
+<rect x='300' y='66' width='220' height='60' rx='8' fill='#2a78d6' stroke='none' stroke-width='1.6'/>
+<text x='410.0' y='93.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#ffffff' text-anchor='middle'>ring_mpc_node</text>
+<text x='410.0' y='115.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#ffffff' text-anchor='middle'>central MPC</text>
+<polyline points='410,231.8485723212426 410,128' fill='none' stroke='#2a78d6' stroke-width='2' stroke-linejoin='round' marker-end='url(#arrb)'/>
+<text x='418' y='160' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#2a78d6' text-anchor='start'>all states</text>
+<polyline points='522,96 655,96 655,158' fill='none' stroke='#2a78d6' stroke-width='2' stroke-linejoin='round' marker-end='url(#arrb)'/>
+<text x='530' y='88' font-family='DejaVu Sans Mono, monospace' font-size='13' fill='#2a78d6' text-anchor='start'>mpc/cmd</text>
+<rect x='620' y='160' width='140' height='62' rx='8' fill='#eceef2' stroke='#2b2f36' stroke-width='2.2'/>
+<text x='690.0' y='188.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>bridge_node</text>
+<text x='690.0' y='210.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>pub + sub</text>
+<rect x='840' y='160' width='140' height='62' rx='8' fill='#eceef2' stroke='#2b2f36' stroke-width='2.2'/>
+<text x='910.0' y='188.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>bridge_node</text>
+<text x='910.0' y='210.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>pub + sub</text>
+<circle cx='800.0' cy='82' r='62' fill='#e6effb' stroke='#2a78d6' stroke-width='2.2' stroke-dasharray='7 6'/>
+<text x='800.0' y='80' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='21' font-weight='700' fill='#14213d' text-anchor='middle'>FleetMQ</text>
+<text x='800.0' y='102' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>WebRTC</text>
+<path d='M 705 158 Q 700 80 734 72' fill='none' stroke='#eb6834' stroke-width='3' marker-end='url(#arro)'/>
+<path d='M 866 92 Q 888 120 888 156' fill='none' stroke='#eb6834' stroke-width='3' marker-end='url(#arro)'/>
+<path d='M 910 158 Q 910 70 864 64' fill='none' stroke='#6b7280' stroke-width='1.6' marker-end='url(#arrg)'/>
+<path d='M 742 108 Q 724 124 726 156' fill='none' stroke='#6b7280' stroke-width='1.6' marker-end='url(#arrg)'/>
+</svg>

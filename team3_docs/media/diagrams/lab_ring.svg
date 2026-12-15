@@ -1,0 +1,67 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1240 600' width='1240' height='600'><defs>
+  <marker id='arr' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#9a998f'/></marker>
+  <marker id='arro' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#eb6834'/></marker>
+  <marker id='arrb' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto-start-reverse'>
+    <path d='M0,0 L10,5 L0,10 z' fill='#2a78d6'/></marker>
+</defs><rect width='1240' height='600' fill='#ffffff'/>
+<text x='40' y='48' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='26' font-weight='700' fill='#14213d' text-anchor='start'>8 cars on one ring: 4 real SVEAs, 4 simulated</text>
+<circle cx='300' cy='330' r='220' fill='#dfe3ea'/>
+<circle cx='300' cy='330' r='160' fill='#ffffff'/>
+<circle cx='300' cy='330' r='190' fill='none' stroke='#ffffff' stroke-width='2' stroke-dasharray='9 9'/>
+<text x='300' y='312' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='19' font-weight='700' fill='#14213d' text-anchor='middle'>15.7 m ring</text>
+<text x='300' y='336' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='400' fill='#52514e' text-anchor='middle'>radius 2.5 m</text>
+<path d='M218.1,387.4 A100,100 0 0 0 386.6,380.0' fill='none' stroke='#8d97a8' stroke-width='2.2' marker-end='url(#arr)'/>
+<line x1='450.4' y1='275.3' x2='506.7' y2='254.8' stroke='#14213d' stroke-width='4'/>
+<rect x='385' y='260' width='26' height='48' rx='7' fill='#14213d'/>
+<circle cx='398' cy='273' r='7.5' fill='#d93b2b'/>
+<circle cx='398' cy='294' r='7.5' fill='#2e9e4f'/>
+<text x='398' y='330' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='14' font-weight='700' fill='#14213d' text-anchor='middle'>light</text>
+<g transform='translate(300.0,140.0) rotate(-180.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#ffffff' stroke='#2a78d6' stroke-width='2.2' stroke-dasharray='5 4'/></g>
+<text x='300.0' y='88.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='500' fill='#52514e' text-anchor='middle'>yuhao_a</text>
+<g transform='translate(434.4,195.6) rotate(-135.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#ffffff' stroke='#2a78d6' stroke-width='2.2' stroke-dasharray='5 4'/></g>
+<circle cx='434.4' cy='195.6' r='34' fill='none' stroke='#eb6834' stroke-width='2.5'/>
+<text x='485.3' y='150.7' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='500' fill='#52514e' text-anchor='middle'>yuhao_b</text>
+<g transform='translate(490.0,330.0) rotate(-90.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#ffffff' stroke='#2a78d6' stroke-width='2.2' stroke-dasharray='5 4'/></g>
+<text x='548.0' y='336.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='500' fill='#52514e' text-anchor='middle'>yuhao_c</text>
+<g transform='translate(434.4,464.4) rotate(-45.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#ffffff' stroke='#2a78d6' stroke-width='2.2' stroke-dasharray='5 4'/></g>
+<text x='475.4' y='511.4' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='500' fill='#52514e' text-anchor='middle'>yuhao_d</text>
+<g transform='translate(300.0,520.0) rotate(0.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#2a78d6'/></g>
+<text x='300.0' y='584.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>svea7</text>
+<g transform='translate(165.6,464.4) rotate(45.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#2a78d6'/></g>
+<text x='124.6' y='511.4' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>svea1</text>
+<g transform='translate(110.0,330.0) rotate(90.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#2a78d6'/></g>
+<text x='52.0' y='336.0' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>svea2</text>
+<g transform='translate(165.6,195.6) rotate(135.0)'><rect x='-23.0' y='-12.0' width='46' height='24' rx='5' fill='#2a78d6'/></g>
+<text x='124.6' y='160.6' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='17' font-weight='700' fill='#14213d' text-anchor='middle'>svea4</text>
+<text x='610' y='120' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='21' font-weight='700' fill='#14213d' text-anchor='start'>Same settings for both controllers</text>
+<text x='840' y='164' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15' font-weight='700' fill='#52514e' text-anchor='start'>IDM</text>
+<text x='1020' y='164' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15' font-weight='700' fill='#2a78d6' text-anchor='start'>MPC</text>
+<line x1='610' y1='178' x2='1200' y2='178' stroke='#14213d' stroke-width='1.6'/>
+<text x='610' y='212' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>max. acceleration</text>
+<text x='840' y='212' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>a = 0.5 m/s²</text>
+<text x='1020' y='212' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>a_acc = 0.5 m/s²</text>
+<line x1='610' y1='228' x2='1200' y2='228' stroke='#d9d8d0' stroke-width='1.2'/>
+<text x='610' y='254' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>time gap</text>
+<text x='840' y='254' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>T = 1.0 s</text>
+<text x='1020' y='254' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>h = 1.0 s</text>
+<line x1='610' y1='270' x2='1200' y2='270' stroke='#d9d8d0' stroke-width='1.2'/>
+<text x='610' y='296' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>min. distance</text>
+<text x='840' y='296' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>g0 = 0.5 m</text>
+<text x='1020' y='296' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>d_min = 0.5 m</text>
+<line x1='610' y1='312' x2='1200' y2='312' stroke='#d9d8d0' stroke-width='1.2'/>
+<text x='610' y='338' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>desired speed</text>
+<text x='840' y='338' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>v0 = 1.2 m/s</text>
+<text x='1020' y='338' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='700' fill='#14213d' text-anchor='start'>v_ref = 1.2 m/s</text>
+<line x1='610' y1='354' x2='1200' y2='354' stroke='#d9d8d0' stroke-width='1.2'/>
+<text x='610' y='420' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>One 925 s run, one schedule: IDM and MPC phases one after</text>
+<text x='610' y='444' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>the other, so every comparison is IDM vs MPC on the same cars,</text>
+<text x='610' y='468' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15.5' font-weight='400' fill='#52514e' text-anchor='start'>same ring, same day.</text>
+<rect x='610' y='507' width='34' height='17' rx='4' fill='#2a78d6'/>
+<text x='654' y='520' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15' font-weight='400' fill='#52514e' text-anchor='start'>real SVEA</text>
+<rect x='770' y='507' width='34' height='17' rx='4' fill='#ffffff' stroke='#2a78d6' stroke-width='2' stroke-dasharray='5 4'/>
+<text x='814' y='520' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15' font-weight='400' fill='#52514e' text-anchor='start'>simulated car</text>
+<circle cx='958' cy='515' r='10' fill='none' stroke='#eb6834' stroke-width='2.5'/>
+<text x='976' y='520' font-family='Inter, Helvetica, Arial, DejaVu Sans, sans-serif' font-size='15' font-weight='400' fill='#52514e' text-anchor='start'>car that brakes</text>
+</svg>

@@ -15,8 +15,8 @@ and for all the runs together:
   string.png    string stability: the speed dip of each car after the same brake, by its
                 position behind the braked car (IDM, MPC, MPC + ss pf, MPC on half the cars)
   summary.png   speed spread and time stopped, IDM vs MPC, for each test
-  sim_vs_real.png   when a run's label starts with 'sim': the same metrics, simulation
-                (that run) next to the lab runs (the others)
+  sim_vs_real_spread.png, sim_vs_real_stops.png   when a run's label starts with 'sim':
+                the same metrics, simulation (that run) next to the lab runs (the others)
   summary.csv
 """
 import argparse
@@ -339,17 +339,20 @@ def last_start(r, mode):
 
 
 def fig_sim_vs_real(rows, runs, out, plt):
+    """Two figures, one per row in the docs: sim_vs_real_spread.png (speed spread) and
+    sim_vs_real_stops.png (time stopped + start of the last waiting car at green)."""
     sims = [l for l, _ in runs if l.startswith('sim')]
     reals = [l for l, _ in runs if not l.startswith('sim')]
     tests = ['one car\nstops 3 s', 'jam', 'green\nlight']
-    panels = (('spread', 'speed spread [m/s]', range(3)),
-              ('stopped', 'time stopped [%]', range(3)),
-              ('last_start', 'last waiting car starts\nafter green [s]', [2]))
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5), gridspec_kw=dict(width_ratios=[3, 3, 1.3]))
     bars = (('IDM', sims, ORANGE, 0.45, '//', -0.3), ('IDM', reals, ORANGE, 1.0, '', -0.1),
             ('MPC', sims, BLUE, 0.45, '//', 0.1), ('MPC', reals, BLUE, 1.0, '', 0.3))
-    for ax, (key, lab, ts) in zip(axes, panels):
-        ts = list(ts)
+    from matplotlib.patches import Patch
+    h = [Patch(facecolor=ORANGE, alpha=0.45, hatch='//', edgecolor='white'),
+         Patch(facecolor=ORANGE), Patch(facecolor=BLUE, alpha=0.45, hatch='//', edgecolor='white'),
+         Patch(facecolor=BLUE)]
+    names = ['IDM, simulation', 'IDM, lab', 'MPC, simulation', 'MPC, lab']
+
+    def draw(ax, key, lab, ts):
         for mode, labels, c, alpha, hatch, dx in bars:
             for xi, t in enumerate(ts):
                 vals = [r[key] for r in rows if r['test'] == t and r['mode'] == mode
@@ -364,18 +367,24 @@ def fig_sim_vs_real(rows, runs, out, plt):
         ax.set_xticklabels([tests[t] for t in ts], fontsize=11)
         ax.set_ylabel(lab, fontsize=12)
         style(ax)
-    from matplotlib.patches import Patch
-    h = [Patch(facecolor=ORANGE, alpha=0.45, hatch='//', edgecolor='white'),
-         Patch(facecolor=ORANGE), Patch(facecolor=BLUE, alpha=0.45, hatch='//', edgecolor='white'),
-         Patch(facecolor=BLUE)]
-    fig.legend(h, ['IDM, simulation', 'IDM, lab', 'MPC, simulation', 'MPC, lab'],
-               loc='lower center', ncol=4, frameon=False, fontsize=12)
-    fig.suptitle('Simulation vs lab, same schedule (ring_full): simulation ' + ', '.join(sims)
-                 + ', lab ' + ', '.join(reals) + ' (dots: each lab run)', x=0.01, ha='left',
-                 fontsize=14, fontweight='bold', color=TEXT)
-    fig.tight_layout(rect=(0, 0.08, 1, 0.95))
-    fig.savefig(os.path.join(out, 'sim_vs_real.png'), dpi=160)
-    plt.close(fig)
+
+    sub = (' (simulation ' + ', '.join(sims) + ', lab ' + ', '.join(reals) + '; dots: each lab run)')
+    for name, title, panels, ratios in (
+            ('sim_vs_real_spread.png', 'Simulation vs lab: speed spread',
+             (('spread', 'speed spread [m/s]', [0, 1, 2]),), None),
+            ('sim_vs_real_stops.png', 'Simulation vs lab: stops and start-up at the light',
+             (('stopped', 'time stopped [%]', [0, 1, 2]),
+              ('last_start', 'last waiting car starts\nafter green [s]', [2])), [3, 1.3])):
+        fig, axes = plt.subplots(1, len(panels), figsize=(11, 4.6),
+                                 gridspec_kw=dict(width_ratios=ratios) if ratios else None)
+        axes = np.atleast_1d(axes)
+        for ax, (key, lab, ts) in zip(axes, panels):
+            draw(ax, key, lab, ts)
+        fig.legend(h, names, loc='lower center', ncol=4, frameon=False, fontsize=11.5)
+        fig.suptitle(title + sub, x=0.01, ha='left', fontsize=13, fontweight='bold', color=TEXT)
+        fig.tight_layout(rect=(0, 0.09, 1, 0.94))
+        fig.savefig(os.path.join(out, name), dpi=160)
+        plt.close(fig)
 
 
 def fig_summary(rows, out, plt):
