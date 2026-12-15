@@ -9,7 +9,7 @@ A single controller receives the states of all vehicles and optimizes their spee
 The continuous-time vehicle model of [System identification → Model used](system_id_and_model.md#model-used) is discretized exactly under a zero-order hold, with sampling time $\Delta t=0.1$ s. Defining $\alpha=e^{-\Delta t/\tau}$, the discrete-time dynamics are
 
 $$
-\left\{
+\left\lbrace
 \begin{aligned}
 v[k+1] &=
 \alpha v[k]+(1-\alpha)u[k-d]\\
@@ -37,7 +37,7 @@ x_i[k]=
 s_i[k] \\ v_i[k] \\ z_{1,i}[k] \\ z_{2,i}[k]
 \end{bmatrix},
 \qquad
-\left\{
+\left\lbrace
 \begin{aligned}
 z_{1,i}[k] &= u_i[k-1] \\
 z_{2,i}[k] &= u_i[k-2]
@@ -108,7 +108,7 @@ Here, $\bar g$ is the mean gap determined by the ring geometry, and $\varepsilon
 | Speed command | $0\leq u_i\leq1.5$ m/s |
 | Acceleration limits | $-\tau a_{\mathrm{dec}}\leq u_i[j]-v_i[j+d]\leq\tau a_{\mathrm{acc}}$ |
 | Minimum gap (soft) | $g_i\geq d_{\min}+hv_i-\varepsilon,\quad\varepsilon\geq0$ |
-| String stability (optional, soft) | $\lvert e_i[j]\rvert\leq\gamma\,\max_{l}\lvert\hat e_{i-1}[l]\rvert+\sigma_i,\quad\sigma_i\geq0$ |
+| String stability (optional, soft) | $\lvert e_i[j]\rvert\leq\gamma\max_{l}\lvert\hat e_{i-1}[l]\rvert+\sigma_i,\quad\sigma_i\geq0$ |
 
 ## Constraint interpretation and MPC options
 

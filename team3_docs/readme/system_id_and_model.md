@@ -30,7 +30,7 @@ The speed command also differs from the achieved steady-state speed. The static 
 A basic longitudinal model uses position $s$, speed $v$, and acceleration $a$:
 
 $$
-\left\{
+\left\lbrace
 \begin{aligned}
 \dot{s}(t) &= v(t) \\
 \dot{v}(t) &= a(t)
@@ -48,7 +48,7 @@ $$
 where $K$ is the static gain, $\theta$ the dead time and $\tau$ the time constant. The corresponding time-domain model is
 
 $$
-\left\{
+\left\lbrace
 \begin{aligned}
 \dot{s}(t) &= v(t) \\
 \dot{v}(t) &= \frac{K u(t-\theta)-v(t)}{\tau}
@@ -63,7 +63,7 @@ The static speed map compensates for $K$, making the effective gain approximatel
 With the static speed map compensating the gain ($K \approx 1$), each vehicle is modelled as a first-order lag with dead time on the speed command:
 
 $$
-\left\{
+\left\lbrace
 \begin{aligned}
 \dot{s}(t) &= v(t) \\
 \dot{v}(t) &= \frac{u(t-\theta)-v(t)}{\tau}

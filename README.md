@@ -164,7 +164,7 @@ $$
 | Speed command | $0\leq u_i\leq1.5$ m/s |
 | Acceleration limits | $-\tau a_{\mathrm{dec}}\leq u_i[j]-v_i[j+d]\leq\tau a_{\mathrm{acc}}$ |
 | Minimum gap (soft) | $g_i\geq d_{\min}+hv_i-\varepsilon,\quad\varepsilon\geq0$ |
-| String stability (optional, soft) | $\lvert e_i[j]\rvert\leq\gamma\,\max_{l}\lvert\hat e_{i-1}[l]\rvert+\sigma_i,\quad\sigma_i\geq0$ |
+| String stability (optional, soft) | $\lvert e_i[j]\rvert\leq\gamma\max_{l}\lvert\hat e_{i-1}[l]\rvert+\sigma_i,\quad\sigma_i\geq0$ |
 
 <details>
 <summary>Key implementation highlights</summary>

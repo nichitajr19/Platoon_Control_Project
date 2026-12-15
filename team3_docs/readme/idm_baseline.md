@@ -5,7 +5,7 @@
 The **Intelligent Driver Model (IDM)** represents a human-like driver following the vehicle ahead. Each car computes its acceleration using its own speed, the gap and the relative speed to its leader.
 
 $$
-\left\{
+\left\lbrace
 \begin{aligned}
 \dot{s}_i &= v_i \\
 \dot{v}_i &= a\left[1-\left(\frac{v_i}{v_0}\right)^4-\left(\frac{g_i^*}{g_i}\right)^2\right],
@@ -59,7 +59,7 @@ The diagram shows position along the ring over time. The dark band moving backwa
 A vehicle string is **string stable** when a disturbance does not grow as it propagates through the vehicle chain. In terms of spacing errors $e_i$, the desired condition is
 
 $$
-\|e_i\|_\infty \leq \|e_{i-1}\|_\infty,
+\Vert e_i\Vert _\infty \leq \Vert e_{i-1}\Vert _\infty,
 \qquad \forall i
 $$
 
