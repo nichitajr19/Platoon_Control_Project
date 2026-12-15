@@ -272,7 +272,7 @@ Switching the MPC on inside the jam stabilizes the whole fleet within a few seco
 
 ---
 
-- In simulation, the disturbance fades in **11 s**, instead of persisting indefinitely with the unstable IDM configuration.
+- In simulation, the disturbance fades in around **10 s**, instead of persisting indefinitely with the unstable IDM configuration.
 - In the lab, the MPC reduces speed spread by approximately **3–5 times**.
 - A single controlled vehicle can prevent a persistent jam, although controlling more vehicles improves recovery time.
 - Modelling actuation delay is essential: without it, the simulator is overly ideal and the MPC can brake harder than necessary.
