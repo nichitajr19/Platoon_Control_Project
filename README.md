@@ -32,7 +32,7 @@ A **ghost jam** is a stop-and-go wave that emerges without any obstacle: a small
 | [Simulation] — time stopped after a 3 s slowdown | 22% | **0%** |
 | [Simulation] — traffic flow (cars/min) | 17.4 | **31.3** |
 | [Simulation] — recovery to uniform flow | Never | **8 s** |
-| [Lab] — speed spread after a 3 s stop | 0.35 m/s | **0.08 m/s** |
+| [Lab] — speed spread after a 3 s stop | 0.33 m/s | **0.06 m/s** |
 | [Lab] — queue start-up after green light | ~10 s | **1–1.7 s** |
 
 **My contributions**
