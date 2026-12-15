@@ -31,7 +31,7 @@ A **ghost jam** is a stop-and-go wave that emerges without any obstacle: a small
 |---|---:|---:|
 | [Simulation] — time stopped after a 3 s slowdown | 22% | **0%** |
 | [Simulation] — traffic flow (cars/min) | 17.4 | **31.3** |
-| [Simulation] — recovery to uniform flow | Never | **11 s** |
+| [Simulation] — recovery to uniform flow | Never | **8 s** |
 | [Lab] — speed spread after a 3 s stop | 0.35 m/s | **0.08 m/s** |
 | [Lab] — queue start-up after green light | ~10 s | **1–1.7 s** |
 
@@ -48,7 +48,7 @@ Team: IDM car follower [Yuhao] · V2V nodes and FleetMQ setup [Stefano] · strai
 ## Demo
 
 **Simulation:** Recovering from an existing jam.
-At time $t=0$ we introduce a disturb: we slow down one car (orange line) to 0.2 m/s for 3  s  
+At time $t=0$ we introduce a disturbance: we slow down one car (orange line) to 0.2 m/s for 3  s  
 After 54 s of IDM-controlled traffic (in ghost jam), the MPC is enabled and restores uniform flow in 8 s.
 
 <p align="center">
@@ -57,7 +57,7 @@ After 54 s of IDM-controlled traffic (in ghost jam), the MPC is enabled and rest
 </p>
 
 **Real test:** 4 real SVEAs + 4 simulated cars.  
-The same braking event (*disturb*), IDM vs MPC, on the same ring.
+The same braking disturbance, IDM vs MPC, on the same ring.
 
 <p align="left">
   <img src="team3_docs/media/gifs/lab.gif" width="100%" alt="Mixed-reality lab run with four real and four simulated vehicles">
@@ -220,7 +220,7 @@ The lab experiment combines **four real SVEAs** (svea7, svea1, svea2 and svea4) 
 ---
 
 **Ghost jam with the IDM, then the MPC switched on.**  
-After yuhao_b stops for 3 s, the IDM produces stop-and-go waves among the real and virual vehicles.  
+After yuhao_b stops for 3 s, the IDM produces stop-and-go waves among the real and virtual vehicles.  
 Switching the MPC on inside the jam stabilizes the whole fleet within a few seconds.
 
 <p align="left">
