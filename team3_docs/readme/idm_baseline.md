@@ -8,8 +8,8 @@ $$
 \left\lbrace
 \begin{aligned}
 \dot{s}_i &= v_i \\
-\dot{v}_i &= a\left[1-\left(\frac{v_i}{v_0}\right)^4-\left(\frac{g_i^*}{g_i}\right)^2\right],
-\qquad g_i^* = g_0+v_iT+\frac{v_i\Delta v_i}{2\sqrt{ab}}
+\dot{v}_i &= a\left[1-\left(\frac{v_i}{v_0}\right)^4-\left(\frac{g_i^{\ast}}{g_i}\right)^2\right],
+\qquad g_i^{\ast} = g_0+v_iT+\frac{v_i\Delta v_i}{2\sqrt{ab}}
 \end{aligned}
 \right.
 $$
